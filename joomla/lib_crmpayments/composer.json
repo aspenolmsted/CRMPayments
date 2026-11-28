@@ -1,0 +1,16 @@
+{
+    "require": {
+        "league/omnipay": "^3.2",
+        "omnipay/stripe": "^3.2",
+        "omnipay/paypal": "^3.0"
+    },
+    "config": {
+        "platform": {
+            "php": "8.1.0"
+        },
+        "platform-check": false,
+        "allow-plugins": {
+            "php-http/discovery": true
+        }
+    }
+}

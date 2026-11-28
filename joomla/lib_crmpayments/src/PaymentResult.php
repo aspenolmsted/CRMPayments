@@ -1,0 +1,34 @@
+<?php
+
+namespace Alliance\Library\CrmPayments;
+
+defined('_JEXEC') or die;
+
+final class PaymentResult
+{
+    public bool $isSuccessful;
+    public bool $isRedirect;
+    public string $transactionReference;
+    public string $redirectUrl;
+    public string $redirectMethod;
+    public array $redirectData;
+    public string $message;
+
+    public function __construct(
+        bool $isSuccessful,
+        bool $isRedirect = false,
+        string $transactionReference = '',
+        string $redirectUrl = '',
+        string $redirectMethod = 'GET',
+        array $redirectData = [],
+        string $message = ''
+    ) {
+        $this->isSuccessful         = $isSuccessful;
+        $this->isRedirect           = $isRedirect;
+        $this->transactionReference = $transactionReference;
+        $this->redirectUrl          = $redirectUrl;
+        $this->redirectMethod       = $redirectMethod;
+        $this->redirectData         = $redirectData;
+        $this->message              = $message;
+    }
+}
