@@ -1,5 +1,10 @@
 <?php
 
+/**
+ * @copyright  Copyright (C) 2026 Alliance.biz. All rights reserved.
+ * @license    GNU General Public License version 2 or later; SPDX-License-Identifier: GPL-2.0-or-later
+ */
+
 namespace Alliance\Library\CrmPayments;
 
 defined('_JEXEC') or die;

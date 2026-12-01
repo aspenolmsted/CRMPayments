@@ -1,17 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <extension type="library" method="upgrade">
-    <name>LIB_CRMPAYMENTS</name>
+    <name>CRM Payments</name>
     <libraryname>crmpayments</libraryname>
     <author>Aspen Olmsted</author>
+    <authorEmail>aspeno@alliance.biz</authorEmail>
+    <authorUrl>https://alliance.biz</authorUrl>
     <creationDate>2026-11-27</creationDate>
     <copyright>Copyright (C) 2026 Alliance.biz. All rights reserved.</copyright>
     <license>GNU General Public License version 2 or later</license>
-    <version>1.0.0</version>
-    <description>Shared Omnipay payment gateway abstraction for CRMEvent and CRMFund Joomla extensions.</description>
-    <namespace path="src">Alliance\Library\CrmPayments</namespace>
+    <version>1.0.2</version>
+    <description>Shared Omnipay payment gateway library for CRMEvent and CRMFund Joomla extensions.</description>
 
     <files>
         <folder>src</folder>
         <folder>vendor</folder>
+        <folder>language</folder>
     </files>
+
+    <updateservers>
+        <server type="extension" priority="1" name="CRM Payments Updates">https://alliance.biz/joomla/updates/crmpayments.xml</server>
+    </updateservers>
 </extension>

@@ -1,10 +1,16 @@
 <?php
 
+/**
+ * @copyright  Copyright (C) 2026 Alliance.biz. All rights reserved.
+ * @license    GNU General Public License version 2 or later; SPDX-License-Identifier: GPL-2.0-or-later
+ */
+
 namespace Alliance\Library\CrmPayments;
 
 defined('_JEXEC') or die;
 
 use Joomla\Registry\Registry;
+use Joomla\CMS\Language\Text;
 use Omnipay\Common\GatewayInterface;
 use Omnipay\Omnipay;
 
@@ -20,7 +26,7 @@ class PaymentGatewayService
 
         $autoload = dirname(__DIR__) . '/vendor/autoload.php';
         if (!is_file($autoload)) {
-            throw new \RuntimeException('CRM Payments vendor autoloader is missing. Run composer install before packaging.');
+            throw new \RuntimeException(Text::_('LIB_CRMPAYMENTS_VENDOR_AUTLOADER_MISSING'));
         }
 
         require_once $autoload;
@@ -54,7 +60,7 @@ class PaymentGatewayService
                 return $gateway;
 
             default:
-                throw new \RuntimeException('No active payment gateway is configured.');
+                throw new \RuntimeException(Text::_('LIB_CRMPAYMENTS_NO_GATEWAY'));
         }
     }
 
@@ -68,7 +74,7 @@ class PaymentGatewayService
         $requestData = [
             'amount'        => number_format((float) $order['amount'], 2, '.', ''),
             'currency'      => strtoupper((string) ($order['currency'] ?? 'USD')),
-            'description'   => (string) ($order['description'] ?? 'Online Payment'),
+            'description'   => (string) ($order['description'] ?? Text::_('LIB_CRMPAYMENTS_ONLINE_PAYMENT')),
             'transactionId' => (string) ($order['reference_id'] ?? ''),
             'returnUrl'     => (string) ($order['return_url'] ?? ''),
             'cancelUrl'     => (string) ($order['cancel_url'] ?? ''),
@@ -137,7 +143,7 @@ class PaymentGatewayService
             '',
             'GET',
             [],
-            (string) ($response->getMessage() ?: 'Payment declined by gateway.')
+            (string) ($response->getMessage() ?: Text::_('LIB_CRMPAYMENTS_DECLINED'))
         );
     }
 }
