@@ -24,6 +24,10 @@ class PaymentGatewayService
         }
     }
 
+    /**
+     * The calling plugin is responsible for authenticating its payment callback
+     * and associating the returned payment with the order.
+     */
     public function completePurchase($params, array $order): PaymentResult
     {
         switch ((string) $params->get('payment_gateway', 'none')) {
@@ -89,7 +93,8 @@ class PaymentGatewayService
 
     private function stripeComplete($params, array $order): PaymentResult
     {
-        $id = isset($_GET['payment_intent']) ? sanitize_text_field(wp_unslash($_GET['payment_intent'])) : '';
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Stripe supplies this parameter on an external return without a WordPress nonce.
+        $id = isset($_GET['payment_intent']) && is_string($_GET['payment_intent']) ? sanitize_text_field(wp_unslash($_GET['payment_intent'])) : '';
         if ($id === '' || !preg_match('/^pi_[A-Za-z0-9_]+$/', $id)) {
             return new PaymentResult(false, false, '', '', 'GET', [], 'Missing payment reference.');
         }
@@ -175,8 +180,10 @@ class PaymentGatewayService
 
     private function paypalComplete($params, array $order): PaymentResult
     {
-        $token = isset($_GET['token']) ? sanitize_text_field(wp_unslash($_GET['token'])) : '';
-        $payer = isset($_GET['PayerID']) ? sanitize_text_field(wp_unslash($_GET['PayerID'])) : '';
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- PayPal supplies this parameter on an external return without a WordPress nonce.
+        $token = isset($_GET['token']) && is_string($_GET['token']) ? sanitize_text_field(wp_unslash($_GET['token'])) : '';
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- PayPal supplies this parameter on an external return without a WordPress nonce.
+        $payer = isset($_GET['PayerID']) && is_string($_GET['PayerID']) ? sanitize_text_field(wp_unslash($_GET['PayerID'])) : '';
 
         if ($token === '' || $payer === '') {
             return new PaymentResult(false, false, '', '', 'GET', [], 'Missing PayPal token.');

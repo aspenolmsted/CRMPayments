@@ -1,20 +1,55 @@
-# CRM Payments
+# CRMPayments & GL for SuiteCRM
 
-Shared payment gateway library (Stripe and PayPal Express) used by CRMEvent and CRMFund.
+Lightweight Payments (`crmgl_Payments`) and Double-Entry General Ledger (`crmgl_Accounts`, `crmgl_FiscalPeriods`, `crmgl_JournalEntries`, `crmgl_JournalLines`) extension designed to integrate natively with:
 
-## Editions
+- **SuiteCRM Invoices** (`AOS_Invoices`)
+- **CRMEvent** (`ev_Registrations` for Tickets, `ev_PackageSubscriptions` for Subscriptions)
+- **CRMFund** (`fr_Donations`, `fr_Pledges`, `fr_Memberships`, `fr_Funds`)
 
-| Platform | Folder | Implementation |
-| --- | --- | --- |
-| Joomla 4/5 | `joomla/lib_crmpayments` | Omnipay-based library (run Composer install before packaging) |
-| WordPress | `wordpress/crmpayments` | Dependency-free plugin: Stripe PaymentIntents via REST, PayPal Express via NVP |
+## Journal entries at a glance
 
-Both expose `Alliance\Library\CrmPayments\PaymentGatewayService` (`purchase` / `completePurchase`) returning a `PaymentResult`.
+For new transactions, when the relevant records qualify and posting succeeds:
 
-## WordPress plugin
+| Transaction | Journal entries |
+| --- | --- |
+| Ordinary donation, ticket registration, or standalone membership | One combined payment and revenue entry |
+| Package subscription | One combined entry per event registration; none for the subscription itself |
+| Invoice | One when issued, plus one per payment |
+| Pledge | One for the commitment, plus one per pledge-payment donation |
+| Refund | One additional entry |
 
-1. Zip it from the `wordpress` folder: `tar -a -c -f crmpayments.zip crmpayments`.
-2. Upload via Plugins → Add New → Upload Plugin and activate it **before** CRMEvent and CRMFund Donate.
-3. There are no settings here; gateway keys are entered in the CRMEvent and CRMFund Donate settings.
+For example, a $100 donation paid by credit card with a $3 processing fee produces one entry: debit Gateway Clearing (`1020`) $97, debit Merchant Fees (`5100`) $3, and credit Donation Revenue (`4200`) $100. A fund's configured revenue account overrides `4200` when available.
 
-See [wordpress/README.md](wordpress/README.md).
+Split tenders are combined into one entry **per source record**, but only after its completed payments total the source amount. Existing posted journals are not automatically consolidated and may continue using the previous two-step treatment.
+
+## Architecture Overview
+
+1. **Payment and Revenue Accounting:**
+   - Ordinary donations, tickets, and memberships post one journal debiting the payment tender account and any processing fees (`5100`) and crediting the appropriate revenue account (`4100`, `4200`, `4400`, or the fund's custom `gl_account_number`). The payment records link to that journal. Package subscriptions are posted through their event registrations, not separately; a subscription without registrations does not post a journal.
+   - Split tenders are entered as separate payments. The combined journal posts only when completed payments exactly equal the source amount, using the final payment's date; until then no journal is posted and refunds are blocked. Excess payments are rejected. Each tender and fee has its own debit line.
+   - Invoices and pledge commitments retain separate accrual journals and payment settlement. Pledge-payment donations do not recognize revenue again: their combined payment journal credits Pledges Receivable (`1150`), and refunds debit that account.
+   - Refunds of combined payments post a separate journal debiting the original revenue or receivable account and crediting the tender account. Existing journals are not rewritten; sources with legacy revenue or payment journals continue using their prior clearing treatment. Reversed combined journals require manual reconciliation, as do unposted registrations whose subscription already has a journal.
+   - Payments record the actual tender (`Cash`, `Check`, `Credit Card`, `ACH`, `Wire`, `DAF`, `Stock`, `Comp/Waived`), gross, fee, net, and reference. Tender accounts include Undeposited Cash (`1010`), Undeposited Checks (`1015`), Gateway Clearing (`1020`), and Discounts / Comps / Waivers (`5200`).
+2. **Audit-Proof Guardrails:**
+   - Posted journal entries and their lines are immutable (`before_save` blocks edits/deletes). Use the **Reverse Entry** button on any Posted `crmgl_JournalEntries` detail view to post an equal-and-opposite reversal in the current open fiscal period.
+   - Posting validates `SUM(debit_amount) == SUM(credit_amount)` (minimum 2 lines) and requires an `Open` `crmgl_FiscalPeriods` record covering `posting_date`.
+   - Idempotency keys (`source_module`, `source_id`, `event_trigger`) prevent duplicate postings on record re-saves.
+3. **Seeded Data (`post_install.php`):**
+   - Seeds a default 12-account Chart of Accounts (`1000` through `5100`) and opens the current calendar month's Fiscal Period automatically on install.
+
+After installing or updating the extension, run **Admin → Repair → Quick Repair and Rebuild** to refresh the relationship metadata. If a combined journal failed to post, check the GL log and existing payments before re-saving the source; an open fiscal period covering the final payment date is required. If the final payment date cannot be determined, re-save the final payment instead. Previously posted journals are not consolidated automatically.
+
+## Shared payment gateway library (Stripe and PayPal Express) used by CRMEvent and CRMFund.
+
+Editions
+Platform	Folder	Implementation
+Joomla 4/5	joomla/lib_crmpayments	Omnipay-based library (run Composer install before packaging)
+WordPress	wordpress/crmpayments	Dependency-free plugin: Stripe PaymentIntents via REST, PayPal Express via NVP
+Both expose Alliance\Library\CrmPayments\PaymentGatewayService (purchase / completePurchase) returning a PaymentResult.
+
+WordPress plugin
+Zip it from the wordpress folder: tar -a -c -f crmpayments.zip crmpayments.
+Upload via Plugins → Add New → Upload Plugin and activate it before CRMEvent and CRMFund Donate.
+There are no settings here; gateway keys are entered in the CRMEvent and CRMFund Donate settings.
+See wordpress/README.md.
+

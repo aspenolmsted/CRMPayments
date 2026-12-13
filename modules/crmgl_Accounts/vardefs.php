@@ -1,0 +1,118 @@
+<?php
+if (!defined('sugarEntry') || !sugarEntry) { die('Not A Valid Entry Point'); }
+
+$dictionary['crmgl_Accounts'] = array(
+    'table' => 'crmgl_accounts',
+    'audited' => true,
+    'inline_edit' => true,
+    'duplicate_merge' => false,
+    'fields' => array(
+        'account_code' => array(
+            'name' => 'account_code',
+            'vname' => 'LBL_ACCOUNT_CODE',
+            'type' => 'varchar',
+            'len' => 32,
+            'required' => true,
+            'audited' => true,
+            'importable' => 'required',
+        ),
+        'account_type' => array(
+            'name' => 'account_type',
+            'vname' => 'LBL_ACCOUNT_TYPE',
+            'type' => 'enum',
+            'options' => 'crmgl_account_type_list',
+            'len' => 32,
+            'required' => true,
+            'default' => 'Revenue',
+            'audited' => true,
+        ),
+        'normal_balance' => array(
+            'name' => 'normal_balance',
+            'vname' => 'LBL_NORMAL_BALANCE',
+            'type' => 'enum',
+            'options' => 'crmgl_normal_balance_list',
+            'len' => 16,
+            'required' => true,
+            'default' => 'Credit',
+            'audited' => true,
+        ),
+        'fund_id' => array(
+            'name' => 'fund_id',
+            'vname' => 'LBL_FUND_ID',
+            'type' => 'id',
+            'reportable' => false,
+        ),
+        'fund_name' => array(
+            'name' => 'fund_name',
+            'rname' => 'name',
+            'id_name' => 'fund_id',
+            'vname' => 'LBL_FUND_NAME',
+            'type' => 'relate',
+            'table' => 'fr_funds',
+            'module' => 'fr_Funds',
+            'link' => 'fr_funds',
+            'source' => 'non-db',
+        ),
+        'fr_funds' => array(
+            'name' => 'fr_funds',
+            'type' => 'link',
+            'relationship' => 'fr_funds_crmgl_accounts',
+            'source' => 'non-db',
+            'vname' => 'LBL_FUND',
+        ),
+        'is_active' => array(
+            'name' => 'is_active',
+            'vname' => 'LBL_IS_ACTIVE',
+            'type' => 'bool',
+            'default' => '1',
+            'audited' => true,
+        ),
+        'current_balance' => array(
+            'name' => 'current_balance',
+            'vname' => 'LBL_CURRENT_BALANCE',
+            'type' => 'currency',
+            'dbType' => 'decimal',
+            'len' => '26,6',
+            'default' => '0.000000',
+            'readonly' => true,
+        ),
+        'journal_lines' => array(
+            'name' => 'journal_lines',
+            'type' => 'link',
+            'relationship' => 'crmgl_accounts_journal_lines',
+            'source' => 'non-db',
+            'vname' => 'LBL_JOURNAL_LINES',
+        ),
+    ),
+    'relationships' => array(
+        'fr_funds_crmgl_accounts' => array(
+            'lhs_module' => 'fr_Funds',
+            'lhs_table' => 'fr_funds',
+            'lhs_key' => 'id',
+            'rhs_module' => 'crmgl_Accounts',
+            'rhs_table' => 'crmgl_accounts',
+            'rhs_key' => 'fund_id',
+            'relationship_type' => 'one-to-many',
+        ),
+        'crmgl_accounts_journal_lines' => array(
+            'lhs_module' => 'crmgl_Accounts',
+            'lhs_table' => 'crmgl_accounts',
+            'lhs_key' => 'id',
+            'rhs_module' => 'crmgl_JournalLines',
+            'rhs_table' => 'crmgl_journal_lines',
+            'rhs_key' => 'gl_account_id',
+            'relationship_type' => 'one-to-many',
+        ),
+    ),
+    'indices' => array(
+        array(
+            'name' => 'idx_crmgl_accounts_code',
+            'type' => 'unique',
+            'fields' => array('account_code', 'deleted'),
+        ),
+    ),
+    'optimistic_locking' => true,
+    'unified_search' => true,
+);
+
+VardefManager::createVardef('crmgl_Accounts', 'crmgl_Accounts', array('basic', 'assignable'));

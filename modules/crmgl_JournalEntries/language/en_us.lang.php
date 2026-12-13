@@ -1,0 +1,26 @@
+<?php
+if (!defined('sugarEntry') || !sugarEntry) { die('Not A Valid Entry Point'); }
+$mod_strings = array(
+    'LBL_MODULE_NAME' => 'Journal Entries',
+    'LBL_MODULE_TITLE' => 'Journal Entries: Home',
+    'LBL_SEARCH_FORM_TITLE' => 'Journal Entry Search',
+    'LBL_LIST_FORM_TITLE' => 'Journal Entries',
+    'LBL_NEW_FORM_TITLE' => 'New Journal Entry',
+    'LNK_NEW_RECORD' => 'Create Journal Entry',
+    'LNK_LIST' => 'View Journal Entries',
+    'LBL_NAME' => 'Journal Entry #',
+    'LBL_POSTING_DATE' => 'Posting Date',
+    'LBL_FISCAL_PERIOD_ID' => 'Fiscal Period ID',
+    'LBL_FISCAL_PERIOD_NAME' => 'Fiscal Period',
+    'LBL_FISCAL_PERIOD' => 'Fiscal Period',
+    'LBL_STATUS' => 'Status',
+    'LBL_SOURCE_MODULE' => 'Source Module',
+    'LBL_SOURCE_ID' => 'Source Record ID',
+    'LBL_EVENT_TRIGGER' => 'Event Trigger',
+    'LBL_TOTAL_DEBIT' => 'Total Debits',
+    'LBL_TOTAL_CREDIT' => 'Total Credits',
+    'LBL_REVERSED_BY_ID' => 'Reversed By ID',
+    'LBL_REVERSED_BY' => 'Reversed By Entry',
+    'LBL_JOURNAL_LINES' => 'Journal Lines',
+    'LBL_REVERSE_ENTRY' => 'Reverse Entry',
+);
