@@ -5,6 +5,13 @@ function post_install()
 {
     global $db;
 
+    require_once 'modules/crmgl_Payments/CRMGLMenuInstaller.php';
+    require_once 'modules/crmgl_Payments/CRMGLReportInstaller.php';
+
+    echo CRMGLMenuInstaller::install() . PHP_EOL;
+    $reportResult = CRMGLReportInstaller::install();
+    echo $reportResult['message'] . PHP_EOL;
+
     $accounts = array(
         array('1000', 'Operating Checking', 'Asset', 'Debit'),
         array('1010', 'Undeposited Cash', 'Asset', 'Debit'),

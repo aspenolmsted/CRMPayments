@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Report ID="CRMPaymentsActivity"
+        Caption="CRMPayments Activity"
+        Category="CRMPayments"
+        Description="Completed and pending payments with date, status, and payment method filters."
+        SecurityRightID="Admin"
+        ShowInMenu="True"
+        SavedBy="CRMPayments"
+        SavedAt="2026-12-13 21:00:00"
+        EngineVersion="14.0">
+  <ReportMeta SortOrder="10" Icon="credit-card" />
+  <DefaultRequestParams DateFrom="1900-01-01" DateTo="9999-12-31" Status="%" PaymentMethod="%" />
+  <Body>
+    <Division ID="divHeader" HtmlDiv="True">
+      <Label ID="lblTitle" Caption="CRMPayments - Payment Activity" Class="ThemeTextLargest" />
+      <LineBreak LineCount="2" />
+    </Division>
+    <Division ID="divFilters" HtmlDiv="True" Class="logi-filter-bar">
+      <Form ID="frmPaymentFilters" Method="GET">
+        <InputText ID="DateFrom" Caption="Payment Date From (YYYY-MM-DD):" DefaultValue="1900-01-01" />
+        <InputText ID="DateTo" Caption="Payment Date To (YYYY-MM-DD):" DefaultValue="9999-12-31" />
+        <InputText ID="Status" Caption="Status (% for all):" DefaultValue="%" />
+        <InputText ID="PaymentMethod" Caption="Payment Method (% for all):" DefaultValue="%" />
+        <Button ID="btnApplyPaymentFilters" Caption="Apply Filters" />
+      </Form>
+    </Division>
+    <LineBreak LineCount="1" />
+    <DataTable ID="dtPaymentActivity" AjaxPaging="True" AltRowClass="ThemeAlternatingRow" BorderColor="#CCCCCC" CellPadding="4" CellSpacing="0" Class="ThemeDataTable" Width="100" WidthScale="%">
+      <DataLayer Type="SQL" ID="dlPaymentActivity" ConnectionID="SuiteCRM"
+                 Source="SELECT p.payment_date, p.name AS payment_name, p.payment_method, p.reference_number, p.status, p.source_module, p.gross_amount, p.fee_amount, p.net_amount FROM crmgl_payments p WHERE p.deleted = 0 AND p.payment_date &gt;= :date_from AND p.payment_date &lt;= :date_to AND p.status LIKE :status AND p.payment_method LIKE :payment_method ORDER BY p.payment_date DESC, p.date_entered DESC">
+        <SqlParameters>
+          <SqlParameter ID="date_from" Value="@Request.DateFrom~" DataType="Text" />
+          <SqlParameter ID="date_to" Value="@Request.DateTo~" DataType="Text" />
+          <SqlParameter ID="status" Value="@Request.Status~" DataType="Text" />
+          <SqlParameter ID="payment_method" Value="@Request.PaymentMethod~" DataType="Text" />
+        </SqlParameters>
+      </DataLayer>
+      <DataTableColumn ID="colPaymentDate" Header="Payment Date">
+        <Label Caption="@Data.payment_date~" />
+        <DataColumnSort DataColumn="payment_date" DataType="Text" />
+      </DataTableColumn>
+      <DataTableColumn ID="colPaymentName" Header="Payment">
+        <Label Caption="@Data.payment_name~" />
+      </DataTableColumn>
+      <DataTableColumn ID="colPaymentMethod" Header="Method">
+        <Label Caption="@Data.payment_method~" />
+      </DataTableColumn>
+      <DataTableColumn ID="colReference" Header="Reference">
+        <Label Caption="@Data.reference_number~" />
+      </DataTableColumn>
+      <DataTableColumn ID="colStatus" Header="Status">
+        <Label Caption="@Data.status~" />
+      </DataTableColumn>
+      <DataTableColumn ID="colSource" Header="Source">
+        <Label Caption="@Data.source_module~" />
+      </DataTableColumn>
+      <DataTableColumn ID="colGross" Header="Gross" Class="ThemeAlignRight">
+        <Label Caption="@Data.gross_amount~" />
+        <DataColumnSort DataColumn="gross_amount" DataType="Number" />
+      </DataTableColumn>
+      <DataTableColumn ID="colFees" Header="Fees" Class="ThemeAlignRight">
+        <Label Caption="@Data.fee_amount~" />
+      </DataTableColumn>
+      <DataTableColumn ID="colNet" Header="Net" Class="ThemeAlignRight">
+        <Label Caption="@Data.net_amount~" />
+      </DataTableColumn>
+      <InteractivePaging PageRowCount="25" ShowPageNumber="Numbered" Location="Bottom" CaptionType="Text" />
+    </DataTable>
+  </Body>
+  <ideTestParams DateFrom="2026-01-01" DateTo="2026-12-31" Status="%" PaymentMethod="%" />
+</Report>

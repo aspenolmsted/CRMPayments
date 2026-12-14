@@ -224,4 +224,8 @@ $installdefs = array(
             'function' => 'onMembershipSave',
         ),
     ),
+
+    'post_execute' => array(
+        '<basepath>/scripts/post_install.php',
+    ),
 );

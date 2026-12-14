@@ -16,6 +16,8 @@ $app_list_strings['moduleListSingular']['crmgl_Payments'] = 'Payment';
 $app_list_strings['moduleListSingular']['crmgl_JournalEntries'] = 'Journal Entry';
 $app_list_strings['moduleListSingular']['crmgl_JournalLines'] = 'Journal Line';
 
+$app_strings['LBL_GROUPTAB_CRMPAYMENTS'] = 'CRMPayments';
+
 $app_list_strings['crmgl_account_type_list'] = array(
     'Asset' => 'Asset',
     'Liability' => 'Liability',

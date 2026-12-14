@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Report ID="CRMPaymentsJournalDetail"
+        Caption="CRMPayments Journal Detail"
+        Category="CRMPayments"
+        Description="Posted general-ledger journal lines with date and journal status filters."
+        SecurityRightID="Admin"
+        ShowInMenu="True"
+        SavedBy="CRMPayments"
+        SavedAt="2026-12-13 21:00:00"
+        EngineVersion="14.0">
+  <ReportMeta SortOrder="20" Icon="book" />
+  <DefaultRequestParams DateFrom="1900-01-01" DateTo="9999-12-31" Status="Posted" />
+  <Body>
+    <Division ID="divHeader" HtmlDiv="True">
+      <Label ID="lblTitle" Caption="CRMPayments - Journal Detail" Class="ThemeTextLargest" />
+      <LineBreak LineCount="2" />
+    </Division>
+    <Division ID="divFilters" HtmlDiv="True" Class="logi-filter-bar">
+      <Form ID="frmJournalFilters" Method="GET">
+        <InputText ID="DateFrom" Caption="Posting Date From (YYYY-MM-DD):" DefaultValue="1900-01-01" />
+        <InputText ID="DateTo" Caption="Posting Date To (YYYY-MM-DD):" DefaultValue="9999-12-31" />
+        <InputText ID="Status" Caption="Journal Status:" DefaultValue="Posted" />
+        <Button ID="btnApplyJournalFilters" Caption="Apply Filters" />
+      </Form>
+    </Division>
+    <LineBreak LineCount="1" />
+    <DataTable ID="dtJournalDetail" AjaxPaging="True" AltRowClass="ThemeAlternatingRow" BorderColor="#CCCCCC" CellPadding="4" CellSpacing="0" Class="ThemeDataTable" Width="100" WidthScale="%">
+      <DataLayer Type="SQL" ID="dlJournalDetail" ConnectionID="SuiteCRM"
+                 Source="SELECT je.posting_date, je.name AS journal_entry, je.status, je.source_module, je.event_trigger, a.account_code, a.name AS account_name, jl.line_number, jl.line_memo, jl.debit_amount, jl.credit_amount FROM crmgl_journal_entries je INNER JOIN crmgl_journal_lines jl ON jl.journal_entry_id = je.id AND jl.deleted = 0 INNER JOIN crmgl_accounts a ON a.id = jl.gl_account_id AND a.deleted = 0 WHERE je.deleted = 0 AND je.posting_date &gt;= :date_from AND je.posting_date &lt;= :date_to AND je.status = :status ORDER BY je.posting_date DESC, je.name, jl.line_number">
+        <SqlParameters>
+          <SqlParameter ID="date_from" Value="@Request.DateFrom~" DataType="Text" />
+          <SqlParameter ID="date_to" Value="@Request.DateTo~" DataType="Text" />
+          <SqlParameter ID="status" Value="@Request.Status~" DataType="Text" />
+        </SqlParameters>
+      </DataLayer>
+      <DataTableColumn ID="colPostingDate" Header="Posting Date">
+        <Label Caption="@Data.posting_date~" />
+        <DataColumnSort DataColumn="posting_date" DataType="Text" />
+      </DataTableColumn>
+      <DataTableColumn ID="colJournal" Header="Journal Entry">
+        <Label Caption="@Data.journal_entry~" />
+      </DataTableColumn>
+      <DataTableColumn ID="colStatus" Header="Status">
+        <Label Caption="@Data.status~" />
+      </DataTableColumn>
+      <DataTableColumn ID="colSource" Header="Source">
+        <Label Caption="@Data.source_module~" />
+      </DataTableColumn>
+      <DataTableColumn ID="colTrigger" Header="Event">
+        <Label Caption="@Data.event_trigger~" />
+      </DataTableColumn>
+      <DataTableColumn ID="colAccountCode" Header="Account">
+        <Label Caption="@Data.account_code~ - @Data.account_name~" />
+      </DataTableColumn>
+      <DataTableColumn ID="colMemo" Header="Line Memo">
+        <Label Caption="@Data.line_memo~" />
+      </DataTableColumn>
+      <DataTableColumn ID="colDebit" Header="Debit" Class="ThemeAlignRight">
+        <Label Caption="@Data.debit_amount~" />
+      </DataTableColumn>
+      <DataTableColumn ID="colCredit" Header="Credit" Class="ThemeAlignRight">
+        <Label Caption="@Data.credit_amount~" />
+      </DataTableColumn>
+      <InteractivePaging PageRowCount="25" ShowPageNumber="Numbered" Location="Bottom" CaptionType="Text" />
+    </DataTable>
+  </Body>
+  <ideTestParams DateFrom="2026-01-01" DateTo="2026-12-31" Status="Posted" />
+</Report>

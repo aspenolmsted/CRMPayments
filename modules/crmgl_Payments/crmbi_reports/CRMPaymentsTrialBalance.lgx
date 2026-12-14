@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Report ID="CRMPaymentsTrialBalance"
+        Caption="CRMPayments Trial Balance"
+        Category="CRMPayments"
+        Description="Debit, credit, and normal-balance totals by active GL account for a posting-date range."
+        SecurityRightID="Admin"
+        ShowInMenu="True"
+        SavedBy="CRMPayments"
+        SavedAt="2026-12-13 21:00:00"
+        EngineVersion="14.0">
+  <ReportMeta SortOrder="30" Icon="scale-balanced" />
+  <DefaultRequestParams DateFrom="1900-01-01" DateTo="9999-12-31" />
+  <Body>
+    <Division ID="divHeader" HtmlDiv="True">
+      <Label ID="lblTitle" Caption="CRMPayments - Trial Balance" Class="ThemeTextLargest" />
+      <LineBreak LineCount="2" />
+    </Division>
+    <Division ID="divFilters" HtmlDiv="True" Class="logi-filter-bar">
+      <Form ID="frmBalanceFilters" Method="GET">
+        <InputText ID="DateFrom" Caption="Posting Date From (YYYY-MM-DD):" DefaultValue="1900-01-01" />
+        <InputText ID="DateTo" Caption="Posting Date To (YYYY-MM-DD):" DefaultValue="9999-12-31" />
+        <Button ID="btnApplyBalanceFilters" Caption="Apply Filters" />
+      </Form>
+    </Division>
+    <LineBreak LineCount="1" />
+    <DataTable ID="dtTrialBalance" AjaxPaging="True" AltRowClass="ThemeAlternatingRow" BorderColor="#CCCCCC" CellPadding="4" CellSpacing="0" Class="ThemeDataTable" Width="100" WidthScale="%">
+      <DataLayer Type="SQL" ID="dlTrialBalance" ConnectionID="SuiteCRM"
+                 Source="SELECT a.account_code, a.name AS account_name, a.account_type, a.normal_balance, COALESCE(SUM(CASE WHEN je.id IS NOT NULL THEN jl.debit_amount ELSE 0 END), 0) AS total_debit, COALESCE(SUM(CASE WHEN je.id IS NOT NULL THEN jl.credit_amount ELSE 0 END), 0) AS total_credit, CASE WHEN a.normal_balance = 'Debit' THEN COALESCE(SUM(CASE WHEN je.id IS NOT NULL THEN jl.debit_amount - jl.credit_amount ELSE 0 END), 0) ELSE COALESCE(SUM(CASE WHEN je.id IS NOT NULL THEN jl.credit_amount - jl.debit_amount ELSE 0 END), 0) END AS ending_balance FROM crmgl_accounts a LEFT JOIN crmgl_journal_lines jl ON jl.gl_account_id = a.id AND jl.deleted = 0 LEFT JOIN crmgl_journal_entries je ON je.id = jl.journal_entry_id AND je.deleted = 0 AND je.status IN ('Posted', 'Reversed') AND je.posting_date &gt;= :date_from AND je.posting_date &lt;= :date_to WHERE a.deleted = 0 AND a.is_active = 1 GROUP BY a.id, a.account_code, a.name, a.account_type, a.normal_balance ORDER BY a.account_code">
+        <SqlParameters>
+          <SqlParameter ID="date_from" Value="@Request.DateFrom~" DataType="Text" />
+          <SqlParameter ID="date_to" Value="@Request.DateTo~" DataType="Text" />
+        </SqlParameters>
+      </DataLayer>
+      <DataTableColumn ID="colAccountCode" Header="Account">
+        <Label Caption="@Data.account_code~ - @Data.account_name~" />
+        <DataColumnSort DataColumn="account_code" DataType="Text" />
+      </DataTableColumn>
+      <DataTableColumn ID="colAccountType" Header="Type">
+        <Label Caption="@Data.account_type~" />
+      </DataTableColumn>
+      <DataTableColumn ID="colNormalBalance" Header="Normal Balance">
+        <Label Caption="@Data.normal_balance~" />
+      </DataTableColumn>
+      <DataTableColumn ID="colTotalDebit" Header="Debits" Class="ThemeAlignRight">
+        <Label Caption="@Data.total_debit~" />
+        <DataColumnSort DataColumn="total_debit" DataType="Number" />
+      </DataTableColumn>
+      <DataTableColumn ID="colTotalCredit" Header="Credits" Class="ThemeAlignRight">
+        <Label Caption="@Data.total_credit~" />
+        <DataColumnSort DataColumn="total_credit" DataType="Number" />
+      </DataTableColumn>
+      <DataTableColumn ID="colEndingBalance" Header="Ending Balance" Class="ThemeAlignRight">
+        <Label Caption="@Data.ending_balance~" />
+      </DataTableColumn>
+      <InteractivePaging PageRowCount="25" ShowPageNumber="Numbered" Location="Bottom" CaptionType="Text" />
+    </DataTable>
+  </Body>
+  <ideTestParams DateFrom="2026-01-01" DateTo="2026-12-31" />
+</Report>

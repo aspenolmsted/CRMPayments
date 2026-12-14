@@ -36,6 +36,8 @@ Split tenders are combined into one entry **per source record**, but only after 
    - Idempotency keys (`source_module`, `source_id`, `event_trigger`) prevent duplicate postings on record re-saves.
 3. **Seeded Data (`post_install.php`):**
    - Seeds a default 12-account Chart of Accounts (`1000` through `5100`) and opens the current calendar month's Fiscal Period automatically on install.
+   - Adds a **CRMPayments** module filter for GL Accounts, Fiscal Periods, Payments, and Journal Entries; Journal Lines remain available through their parent entries.
+   - When CRMBI is installed, adds Payment Activity, Journal Detail, and Trial Balance reports. Existing custom CRMBI reports are left unchanged.
 
 After installing or updating the extension, run **Admin → Repair → Quick Repair and Rebuild** to refresh the relationship metadata. If a combined journal failed to post, check the GL log and existing payments before re-saving the source; an open fiscal period covering the final payment date is required. If the final payment date cannot be determined, re-save the final payment instead. Previously posted journals are not consolidated automatically.
 
