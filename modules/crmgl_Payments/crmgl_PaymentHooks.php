@@ -8,6 +8,17 @@ class crmgl_PaymentHooks
 {
     public function beforeSavePayment(&$bean, $event, $arguments)
     {
+        try {
+            require_once 'modules/crmgl_Payments/CRMPaymentsLicense.php';
+            if (!CRMPaymentsLicense::isValid() && !empty($GLOBALS['log'])) {
+                $GLOBALS['log']->warn('CRMPayments license is not currently valid.');
+            }
+        } catch (Throwable $e) {
+            if (!empty($GLOBALS['log'])) {
+                $GLOBALS['log']->error('Unable to check CRMPayments license status.');
+            }
+        }
+
         if (!empty($bean->fetched_row['journal_entry_id'])) {
             throw new RuntimeException('Cannot edit a Payment that has already been posted to the General Ledger. Record a Refunded payment instead.');
         }

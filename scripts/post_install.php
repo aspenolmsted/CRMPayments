@@ -25,6 +25,7 @@ function post_install()
         array('2320', 'Unearned Membership Dues', 'Liability', 'Credit'),
         array('4000', 'Invoice Sales & Service Revenue', 'Revenue', 'Credit'),
         array('4100', 'Event Ticket Revenue', 'Revenue', 'Credit'),
+        array('4110', 'Event Checkout Fee Revenue', 'Revenue', 'Credit'),
         array('4200', 'Contributed Donation Revenue', 'Revenue', 'Credit'),
         array('4210', 'Pledge Revenue', 'Revenue', 'Credit'),
         array('4300', 'Package Subscription Revenue', 'Revenue', 'Credit'),
@@ -60,5 +61,18 @@ function post_install()
         $fp->end_date = gmdate('Y-m-t');
         $fp->period_status = 'Open';
         $fp->save();
+    }
+
+    $exists = $db->getOne("SELECT id FROM schedulers WHERE job = 'function::crmpaymentsLicenseValidation' AND deleted = 0");
+    if (!$exists) {
+        $scheduler = BeanFactory::newBean('Schedulers');
+        $scheduler->name = 'CRMPayments License Validation';
+        $scheduler->job = 'function::crmpaymentsLicenseValidation';
+        $scheduler->date_time_start = '2015-01-01 00:00:00';
+        $scheduler->date_time_end = null;
+        $scheduler->job_interval = '0::3::*::*::*';
+        $scheduler->status = 'Active';
+        $scheduler->catch_up = 0;
+        $scheduler->save();
     }
 }

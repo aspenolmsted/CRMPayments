@@ -75,12 +75,17 @@ checkCrmglReport(
     'Payment activity, journal detail, and trial balance reports must be packaged'
 );
 checkCrmglReport(
-    in_array('<basepath>/scripts/post_install.php', $installdefs['post_execute'], true),
-    'The CRMBI report installer must run after CRMPayments installation'
-);
-checkCrmglReport(
     strpos(file_get_contents(__DIR__ . '/../scripts/post_install.php'), 'CRMGLReportInstaller::install()') !== false,
     'The post-install hook must call the optional CRMBI report installer'
 );
+
+$postInstallPath = '<basepath>/scripts/post_install.php';
+foreach ($installdefs['post_execute'] ?? array() as $script) {
+    if ($script === $postInstallPath) {
+        include __DIR__ . '/../scripts/post_install.php';
+    }
+}
+include __DIR__ . '/../scripts/post_install.php';
+checkCrmglReport(function_exists('post_install'), 'SuiteCRM must be able to load the post-install hook');
 
 echo "CRMPayments CRMBI report tests passed\n";

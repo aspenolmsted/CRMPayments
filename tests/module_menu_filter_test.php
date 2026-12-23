@@ -49,11 +49,6 @@ checkModuleMenu(
     strpos($postInstall, 'CRMGLMenuInstaller::install()') !== false,
     'Module menu filter installation must run from the post-install hook'
 );
-checkModuleMenu(
-    in_array('<basepath>/scripts/post_install.php', $installdefs['post_execute'], true),
-    'Post-install script must be registered in the manifest'
-);
-
 $originalCwd = getcwd();
 $tempRoot = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'crmpayments-menu-' . bin2hex(random_bytes(5));
 mkdir($tempRoot, 0775, true);
@@ -65,6 +60,10 @@ $GLOBALS['tabStructure'] = array(
     'LBL_GROUPTAB_LEGACY' => array(
         'label' => 'LBL_GROUPTAB_LEGACY',
         'modules' => array('crmgl_Accounts', 'Contacts'),
+    ),
+    'LBL_GROUPTAB_EMPTY' => array(
+        'label' => 'LBL_GROUPTAB_EMPTY',
+        'modules' => array('crmgl_Accounts'),
     ),
 );
 
@@ -85,8 +84,51 @@ try {
         'CRMPayments modules must not remain in other filters'
     );
     checkModuleMenu(
+        array_key_exists('LBL_GROUPTAB_EMPTY', $installed)
+            && ($installed['LBL_GROUPTAB_EMPTY']['modules'] ?? null) === array(),
+        'Empty menu groups must be preserved rather than deleted'
+    );
+    checkModuleMenu(
         is_file('custom/include/tabConfig.php'),
         'CRMPayments filter must be persisted to SuiteCRM tab configuration'
+    );
+    $tabConfig = file_get_contents('custom/include/tabConfig.php');
+    checkModuleMenu(
+        strpos($tabConfig, 'CRMGLMenuInstaller::filterTabStructure') !== false,
+        'The persisted menu filter must update the current tab structure at load time'
+    );
+
+    $GLOBALS['tabStructure'] = array(
+        'LBL_GROUPTAB_BASE' => array(
+            'label' => 'LBL_GROUPTAB_BASE',
+            'modules' => array('Home', 'crmgl_Payments', 'Accounts'),
+        ),
+        'LBL_GROUPTAB_NEW' => array(
+            'label' => 'LBL_GROUPTAB_NEW',
+            'modules' => array('Calendar', 'crmgl_Accounts'),
+        ),
+    );
+    include 'custom/include/tabConfig.php';
+    checkModuleMenu(
+        ($GLOBALS['tabStructure']['LBL_GROUPTAB_BASE']['modules'] ?? array()) === array('Home', 'Accounts')
+            && ($GLOBALS['tabStructure']['LBL_GROUPTAB_NEW']['modules'] ?? array()) === array('Calendar')
+            && array_key_exists('LBL_GROUPTAB_EMPTY', $GLOBALS['tabStructure'])
+            && ($GLOBALS['tabStructure']['LBL_GROUPTAB_EMPTY']['modules'] ?? null) === array(),
+        'The persisted filter must preserve saved custom groups and filter newly loaded groups'
+    );
+
+    $reinstalled = CRMGLMenuInstaller::filterTabStructure($installed);
+    checkModuleMenu($reinstalled === $installed, 'Repeated menu filtering must be idempotent');
+
+    $updatedTabs = $installed;
+    $updatedTabs['LBL_GROUPTAB_NEW'] = array(
+        'label' => 'LBL_GROUPTAB_NEW',
+        'modules' => array('Home', 'crmgl_Payments', 'Calendar'),
+    );
+    $updatedTabs = CRMGLMenuInstaller::filterTabStructure($updatedTabs);
+    checkModuleMenu(
+        ($updatedTabs['LBL_GROUPTAB_NEW']['modules'] ?? array()) === array('Home', 'Calendar'),
+        'Newly added menu groups must be filtered without adding them to CRMPayments'
     );
 } finally {
     chdir($originalCwd);

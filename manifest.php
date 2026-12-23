@@ -20,9 +20,9 @@ $manifest = array(
     'icon' => '',
     'is_uninstallable' => true,
     'name' => 'CRMPayments & GL',
-    'published_date' => '2026-12-11 12:00:00',
+    'published_date' => '2026-12-22 12:00:00',
     'type' => 'module',
-    'version' => '1.0.0',
+    'version' => '1.0.1',
     'remove_tables' => 'prompt',
 );
 
@@ -117,6 +117,14 @@ $installdefs = array(
             'from' => '<basepath>/custom/Extension/modules/fr_Memberships',
             'to' => 'custom/Extension/modules/fr_Memberships',
         ),
+        array(
+            'from' => '<basepath>/custom/Extension/modules/Administration',
+            'to' => 'custom/Extension/modules/Administration',
+        ),
+        array(
+            'from' => '<basepath>/custom/Extension/modules/Schedulers',
+            'to' => 'custom/Extension/modules/Schedulers',
+        ),
     ),
 
     // 3. Application Language & Dropdown Lists
@@ -124,6 +132,16 @@ $installdefs = array(
         array(
             'from' => '<basepath>/custom/Extension/application/Ext/Language/en_us.crmgl_payments.php',
             'to_module' => 'application',
+            'language' => 'en_us',
+        ),
+        array(
+            'from' => '<basepath>/custom/Extension/modules/Administration/Ext/Language/en_us.crmpayments_license.php',
+            'to_module' => 'Administration',
+            'language' => 'en_us',
+        ),
+        array(
+            'from' => '<basepath>/custom/Extension/modules/Schedulers/Ext/Language/en_us.crmpayments_license.php',
+            'to_module' => 'Schedulers',
             'language' => 'en_us',
         ),
     ),
@@ -191,7 +209,7 @@ $installdefs = array(
             'module' => 'ev_PackageSubscriptions',
             'hook' => 'after_save',
             'order' => 20,
-            'description' => 'Avoid duplicate package subscription posting; registrations post to GL',
+            'description' => 'Post package checkout fees once; registrations post ticket revenue to GL',
             'file' => 'modules/crmgl_Payments/crmgl_SourceSyncHooks.php',
             'class' => 'crmgl_SourceSyncHooks',
             'function' => 'onSubscriptionSave',
@@ -225,7 +243,4 @@ $installdefs = array(
         ),
     ),
 
-    'post_execute' => array(
-        '<basepath>/scripts/post_install.php',
-    ),
 );

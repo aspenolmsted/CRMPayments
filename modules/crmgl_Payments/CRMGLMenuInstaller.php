@@ -16,7 +16,39 @@ class CRMGLMenuInstaller
 
     public static function install(): string
     {
-        $tabStructure = self::loadTabStructure();
+        $tabStructure = self::filterTabStructure(self::loadTabStructure());
+
+        $file = 'custom/include/tabConfig.php';
+        if (function_exists('create_custom_directory')) {
+            $file = create_custom_directory('include/tabConfig.php');
+        } else {
+            $directory = dirname($file);
+            if (!is_dir($directory) && !mkdir($directory, 0775, true) && !is_dir($directory)) {
+                throw new RuntimeException('Unable to create the SuiteCRM tab configuration directory.');
+            }
+        }
+
+        $contents = "<?php\n\n"
+            . "if (!class_exists('CRMGLMenuInstaller', false)) {\n"
+            . "    require_once 'modules/crmgl_Payments/CRMGLMenuInstaller.php';\n"
+            . "}\n"
+            . "\$crmglCurrentTabStructure = \$GLOBALS['tabStructure'] ?? array();\n"
+            . "\$crmglSavedTabStructure = " . var_export($tabStructure, true) . ";\n"
+            . "\$GLOBALS['tabStructure'] = CRMGLMenuInstaller::filterTabStructure(array_replace(\$crmglCurrentTabStructure, \$crmglSavedTabStructure));\n";
+        if (file_put_contents($file, $contents, LOCK_EX) === false) {
+            throw new RuntimeException('Unable to write the CRMPayments module menu filter.');
+        }
+
+        $GLOBALS['tabStructure'] = $tabStructure;
+        if (function_exists('sugar_cache_clear')) {
+            sugar_cache_clear('app_strings.en_us');
+        }
+
+        return 'CRMPayments module menu filter installed with ' . count(self::MODULES) . ' modules; duplicate global tabs were removed.';
+    }
+
+    public static function filterTabStructure(array $tabStructure): array
+    {
         $paymentsModules = array_flip(self::MODULES);
 
         foreach ($tabStructure as $label => &$group) {
@@ -36,38 +68,7 @@ class CRMGLMenuInstaller
             'label' => self::GROUP_LABEL,
             'modules' => self::MODULES,
         );
-
-        $tabStructure = array_filter(
-            $tabStructure,
-            static function (array $group, string $label): bool {
-                return $label === self::GROUP_LABEL || !empty($group['modules']);
-            },
-            ARRAY_FILTER_USE_BOTH
-        );
-
-        $file = 'custom/include/tabConfig.php';
-        if (function_exists('create_custom_directory')) {
-            $file = create_custom_directory('include/tabConfig.php');
-        } else {
-            $directory = dirname($file);
-            if (!is_dir($directory) && !mkdir($directory, 0775, true) && !is_dir($directory)) {
-                throw new RuntimeException('Unable to create the SuiteCRM tab configuration directory.');
-            }
-        }
-
-        $contents = "<?php\n\n\$GLOBALS['tabStructure'] = "
-            . var_export($tabStructure, true)
-            . ";\n";
-        if (file_put_contents($file, $contents, LOCK_EX) === false) {
-            throw new RuntimeException('Unable to write the CRMPayments module menu filter.');
-        }
-
-        $GLOBALS['tabStructure'] = $tabStructure;
-        if (function_exists('sugar_cache_clear')) {
-            sugar_cache_clear('app_strings.en_us');
-        }
-
-        return 'CRMPayments module menu filter installed with ' . count(self::MODULES) . ' modules; duplicate global tabs were removed.';
+        return $tabStructure;
     }
 
     private static function loadTabStructure(): array

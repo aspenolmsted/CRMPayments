@@ -35,7 +35,7 @@ class crmgl_CombinedPaymentService
         $table = self::SOURCES[$module][0];
         $fields = array(
             'fr_Donations' => 'id, name, status, amount, fund_id, gift_type',
-            'ev_Registrations' => 'id, name, registration_status, amount_paid, package_subscription_id',
+            'ev_Registrations' => 'id, name, registration_status, amount_paid, checkout_fee, package_subscription_id',
             'ev_PackageSubscriptions' => 'id, name, subscription_status, amount_paid',
             'fr_Memberships' => 'id, name, membership_status, level_id',
         );
@@ -89,7 +89,19 @@ class crmgl_CombinedPaymentService
         if ($amount <= 0) {
             throw new RuntimeException("The amount for {$module} {$id} must be positive.");
         }
-        return array('amount' => $amount, 'fund' => $fund, 'code' => $code, 'name' => (string) ($bean->name ?? $id));
+        $checkoutFee = $module === 'ev_Registrations'
+            ? round((float) ($bean->checkout_fee ?? 0), 2)
+            : 0.0;
+        if ($checkoutFee < 0 || $checkoutFee > $amount) {
+            throw new RuntimeException("The checkout fee for {$module} {$id} must be between zero and the amount paid.");
+        }
+        return array(
+            'amount' => $amount,
+            'checkout_fee' => $checkoutFee,
+            'fund' => $fund,
+            'code' => $code,
+            'name' => (string) ($bean->name ?? $id),
+        );
     }
 
     private static function entryId(string $module, string $id): string
@@ -254,7 +266,13 @@ class crmgl_CombinedPaymentService
                     $lines[] = array('account_code' => '5100', 'debit' => $fee, 'credit' => 0, 'fund_id' => $source['fund'], 'memo' => 'Processing fee: ' . $payment['name']);
                 }
             }
-            $lines[] = array('account_code' => $source['code'], 'debit' => 0, 'credit' => $total, 'fund_id' => $source['fund'], 'memo' => $memo);
+            $revenue = round($total - $source['checkout_fee'], 2);
+            if ($revenue > 0) {
+                $lines[] = array('account_code' => $source['code'], 'debit' => 0, 'credit' => $revenue, 'fund_id' => $source['fund'], 'memo' => $memo);
+            }
+            if ($source['checkout_fee'] > 0) {
+                $lines[] = array('account_code' => '4110', 'debit' => 0, 'credit' => $source['checkout_fee'], 'fund_id' => $source['fund'], 'memo' => 'Checkout fee: ' . $source['name']);
+            }
             if ($postingDate === '') {
                 $last = end($payments);
                 foreach ($payments as $payment) {

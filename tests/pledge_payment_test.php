@@ -10,6 +10,10 @@ class TestLog
     {
         $this->errors[] = $message;
     }
+
+    public function warn($message)
+    {
+    }
 }
 
 class TestDB
@@ -419,6 +423,7 @@ $existing->event_trigger = 'on_donation_completed';
 $existing->status = 'Posted';
 $existing->save();
 $beforePayments = count($db->payments);
+$GLOBALS['log']->errors = array();
 $sourceHook->onDonationSave($legacy, 'after_save', array());
 checkPledgePayment(count($db->payments) === $beforePayments && count($GLOBALS['log']->errors) === 1, 'Existing donation revenue must be reconciled, not posted again.');
 
@@ -474,6 +479,66 @@ foreach ($cases as $case) {
         && $sourceLines[1]->gl_account_id === $credit && $sourceLines[1]->credit_amount === 80.0,
         "{$module} must debit cash and credit its revenue account.");
 }
+
+$feeRegistration = (object) array(
+    'id' => 'fee-registration',
+    'name' => 'fee-registration',
+    'registration_status' => 'Confirmed',
+    'amount_paid' => 85,
+    'checkout_fee' => 5,
+    'date_entered' => '2026-12-11',
+    'payment_method' => 'Cash',
+);
+$db->sources['ev_Registrations'][$feeRegistration->id] = $feeRegistration;
+$sourceHook->onRegistrationSave($feeRegistration, 'after_save', array());
+$feePayment = end($db->payments);
+$feeEntry = $db->entries[$feePayment->journal_entry_id];
+$feeLines = entryLines($feeEntry->id);
+checkPledgePayment($feePayment->gross_amount === 85.0 && $feePayment->fee_amount === 0.0
+    && count($feeLines) === 3 && $feeLines[0]->gl_account_id === '1010'
+    && $feeLines[0]->debit_amount === 85.0 && $feeLines[1]->gl_account_id === '4100'
+    && $feeLines[1]->credit_amount === 80.0 && $feeLines[2]->gl_account_id === '4110'
+    && $feeLines[2]->credit_amount === 5.0,
+    'Ticket checkout fees must be credited to fee revenue, not recorded as processing expense.');
+
+$packageWithFee = (object) array(
+    'id' => 'package-with-fee',
+    'name' => 'package-with-fee',
+    'subscription_status' => 'Confirmed',
+    'amount_paid' => 28.75,
+    'checkout_fee' => 3.75,
+    'date_entered' => '2026-12-11',
+    'payment_method' => 'Cash',
+);
+$beforePackageFeeEntries = count($db->entries);
+$sourceHook->onSubscriptionSave($packageWithFee, 'after_save', array());
+$packageFeeEntry = end($db->entries);
+$packageFeeLines = entryLines($packageFeeEntry->id);
+checkPledgePayment(count($db->entries) === $beforePackageFeeEntries + 1
+    && $packageFeeEntry->source_module === 'ev_PackageSubscriptions'
+    && $packageFeeLines[0]->gl_account_id === '1010' && $packageFeeLines[0]->debit_amount === 3.75
+    && $packageFeeLines[1]->gl_account_id === '4110' && $packageFeeLines[1]->credit_amount === 3.75,
+    'Package checkout fees must post separately from ticket registration revenue.');
+$sourceHook->onSubscriptionSave($packageWithFee, 'after_save', array());
+checkPledgePayment(count($db->entries) === $beforePackageFeeEntries + 1,
+    'Re-saving a package subscription must not duplicate its checkout fee entry.');
+
+$freeTicketWithFee = (object) array(
+    'id' => 'free-ticket-with-fee',
+    'name' => 'free-ticket-with-fee',
+    'registration_status' => 'Confirmed',
+    'amount_paid' => 6.25,
+    'checkout_fee' => 6.25,
+    'date_entered' => '2026-12-11',
+    'payment_method' => 'Cash',
+);
+$db->sources['ev_Registrations'][$freeTicketWithFee->id] = $freeTicketWithFee;
+$sourceHook->onRegistrationSave($freeTicketWithFee, 'after_save', array());
+$freeTicketPayment = end($db->payments);
+$freeTicketLines = entryLines($freeTicketPayment->journal_entry_id);
+checkPledgePayment(count($freeTicketLines) === 2 && $freeTicketLines[0]->debit_amount === 6.25
+    && $freeTicketLines[1]->gl_account_id === '4110' && $freeTicketLines[1]->credit_amount === 6.25,
+    'A fee-only free ticket must post without a zero-value ticket revenue line.');
 
 $subscription = (object) array(
     'id' => 'subscription', 'name' => 'subscription', 'subscription_status' => 'Active',

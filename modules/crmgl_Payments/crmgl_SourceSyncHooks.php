@@ -139,9 +139,37 @@ class crmgl_SourceSyncHooks
         );
     }
 
-    // Package subscription revenue is posted through its event registrations.
     public function onSubscriptionSave(&$bean, $event, $arguments)
     {
+        $status = (string) ($bean->subscription_status ?? '');
+        if (!in_array($status, array('Confirmed', 'Active', 'Paid'), true)) {
+            return;
+        }
+        $fee = round((float) ($bean->checkout_fee ?? 0), 2);
+        if ($fee < 0) {
+            throw new RuntimeException("Invalid checkout fee for package subscription {$bean->id}.");
+        }
+        if ($fee === 0.0) {
+            return;
+        }
+        $amountPaid = round((float) ($bean->amount_paid ?? 0), 2);
+        if ($amountPaid <= 0 || $fee > $amountPaid) {
+            throw new RuntimeException("Invalid paid amount or checkout fee for package subscription {$bean->id}.");
+        }
+        $date = substr((string) ($bean->date_entered ?? gmdate('Y-m-d')), 0, 10);
+        $memo = 'Package checkout fee ' . ($bean->name ?? $bean->id);
+
+        crmgl_JournalService::postEntry(
+            'ev_PackageSubscriptions',
+            (string) $bean->id,
+            'on_package_checkout_fee',
+            $date,
+            $memo,
+            array(
+                array('account_code' => crmgl_CombinedPaymentService::assetCode(self::methodFromBean($bean)), 'debit' => $fee, 'credit' => 0, 'memo' => $memo),
+                array('account_code' => '4110', 'debit' => 0, 'credit' => $fee, 'memo' => $memo),
+            )
+        );
     }
 
     // 4. CRMFund: fr_Donations (Donations)
