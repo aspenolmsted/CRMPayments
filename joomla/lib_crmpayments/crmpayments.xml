@@ -18,6 +18,6 @@
     </files>
 
     <updateservers>
-        <server type="extension" priority="1" name="CRM Payments Updates">https://alliance.biz/joomla/updates/crmpayments.xml</server>
+        <server type="extension" priority="1" name="CRM Payments Updates">https://raw.githubusercontent.com/aspenolmsted/CRMPayments/main/joomla/crmpayments/crmpayments.xml</server>
     </updateservers>
 </extension>

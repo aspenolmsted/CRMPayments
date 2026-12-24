@@ -6,14 +6,15 @@
         <element>crmpayments</element>
         <type>library</type>
         <version>1.0.2</version>
-        <client>0</client>
-        <infourl title="CRM Payments">https://alliance.biz/joomla/extensions/crmpayments</infourl>
+        <client>1</client>
+        <infourl title="CRM Payments">https://github.com/aspenolmsted/CRMPayments</infourl>
         <downloads>
-            <downloadurl type="full" format="zip">https://alliance.biz/joomla/packages/crmpayments.zip</downloadurl>
+            <downloadurl type="full" format="zip">https://raw.githubusercontent.com/aspenolmsted/CRMPayments/main/joomla/crmpayments/crmpayments.zip</downloadurl>
         </downloads>
         <tags>
             <tag>stable</tag>
         </tags>
+        <sha256>0744f021d7fab15221ba0cbe140f3a7c370e48fb9ad300589576328fa78f2b29</sha256>
         <maintainer>Aspen Olmsted</maintainer>
         <maintainerurl>https://alliance.biz</maintainerurl>
         <targetplatform name="joomla" version="(4|5)\.[0-9]+"/>
