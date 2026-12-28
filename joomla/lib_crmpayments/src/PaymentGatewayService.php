@@ -212,7 +212,7 @@ class PaymentGatewayService
             'collection_method'                               => 'charge_automatically',
             'expand[0]'                                       => 'latest_invoice',
             'expand[1]'                                       => 'latest_invoice.payments',
-            'expand[2]'                                       => 'latest_invoice.payments.data.payment.payment_intent',
+            'expand[2]'                                       => 'latest_invoice.payments.data.payment',
         ];
         if (!empty($order['reference_id'])) {
             $body['metadata[reference_id]'] = (string) $order['reference_id'];
