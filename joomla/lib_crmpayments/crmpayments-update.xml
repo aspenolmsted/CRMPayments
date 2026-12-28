@@ -17,6 +17,6 @@
         <sha256>db4c928cb693ce27e48dfca56c6e7ed34a7063b57b38ff77496692e810e67c86</sha256>
         <maintainer>Aspen Olmsted</maintainer>
         <maintainerurl>https://alliance.biz</maintainerurl>
-        <targetplatform name="joomla" version="(4|5)\.[0-9]+"/>
+        <targetplatform name="joomla" version="(4|5|6)\.[0-9]+"/>
     </update>
 </updates>
