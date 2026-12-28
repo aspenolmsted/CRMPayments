@@ -2,7 +2,7 @@
 Tags: payments, stripe, paypal
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.2.0
+Stable tag: 1.2.1
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -27,6 +27,10 @@ privacy policy:
 2. Configure the payment gateway in a compatible plugin, such as CRMEvent or CRMFund.
 
 == Changelog ==
+
+= 1.2.1 =
+* Clear error when the Stripe secret key is not configured instead of
+  surfacing Stripe's raw authentication error.
 
 = 1.2.0 =
 * PayPal Billing Subscriptions (REST): createPayPalSubscription,

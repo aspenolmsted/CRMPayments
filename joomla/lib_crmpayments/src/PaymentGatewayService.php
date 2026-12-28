@@ -127,9 +127,14 @@ class PaymentGatewayService
 
     private function stripeRequest(Registry $params, string $method, string $url, array $body = []): array
     {
+        $secretKey = trim((string) $params->get('stripe_secret_key', ''));
+        if ($secretKey === '') {
+            return ['error' => ['message' => Text::_('LIB_CRMPAYMENTS_STRIPE_KEY_MISSING')]];
+        }
+
         $http = (new HttpFactory())->getHttp();
         $options = [
-            'headers' => ['Authorization' => 'Bearer ' . trim((string) $params->get('stripe_secret_key', ''))],
+            'headers' => ['Authorization' => 'Bearer ' . $secretKey],
         ];
         if ($method === 'GET' && $body) {
             $options['query'] = $body;

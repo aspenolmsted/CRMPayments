@@ -47,10 +47,15 @@ class PaymentGatewayService
 
     private function stripeRequest($params, string $method, string $url, array $body = []): array
     {
+        $secretKey = trim((string) $params->get('stripe_secret_key', ''));
+        if ($secretKey === '') {
+            return ['error' => ['message' => 'Stripe secret key is not configured in the payment settings.']];
+        }
+
         $args = [
             'method'  => $method,
             'timeout' => 45,
-            'headers' => ['Authorization' => 'Bearer ' . trim((string) $params->get('stripe_secret_key', ''))],
+            'headers' => ['Authorization' => 'Bearer ' . $secretKey],
         ];
         if ($body) {
             $args['body'] = $body;
