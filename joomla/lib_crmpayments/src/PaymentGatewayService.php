@@ -10,7 +10,9 @@ namespace Alliance\Library\CrmPayments;
 defined('_JEXEC') or die;
 
 use Joomla\Registry\Registry;
+use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
+use Joomla\CMS\Http\HttpFactory;
 use Omnipay\Common\GatewayInterface;
 use Omnipay\Omnipay;
 
@@ -108,6 +110,488 @@ class PaymentGatewayService
         ])->send();
 
         return $this->mapResponse($response);
+    }
+
+    // ---- Subscriptions (Stripe-managed recurring billing) -------------------
+
+    private const STRIPE_SUBSCRIPTIONS_API = 'https://api.stripe.com/v1/subscriptions';
+    private const STRIPE_INVOICES_API      = 'https://api.stripe.com/v1/invoices';
+    private const STRIPE_PAYMENT_INTENTS_API = 'https://api.stripe.com/v1/payment_intents';
+    private const STRIPE_PORTAL_API        = 'https://api.stripe.com/v1/billing_portal/sessions';
+
+    private const FREQUENCY_INTERVALS = [
+        'monthly'   => ['month', 1],
+        'quarterly' => ['month', 3],
+        'yearly'    => ['year', 1],
+    ];
+
+    private function stripeRequest(Registry $params, string $method, string $url, array $body = []): array
+    {
+        $http = (new HttpFactory())->getHttp();
+        $options = [
+            'headers' => ['Authorization' => 'Bearer ' . trim((string) $params->get('stripe_secret_key', ''))],
+        ];
+        if ($method === 'GET' && $body) {
+            $options['query'] = $body;
+        } elseif ($body) {
+            $options['data'] = $body;
+        }
+
+        try {
+            $response = $method === 'GET'
+                ? $http->get($url, $options)
+                : $http->post($url, $options);
+        } catch (\Throwable $e) {
+            return ['error' => ['message' => $e->getMessage()]];
+        }
+
+        $data = json_decode((string) $response->body, true);
+
+        return is_array($data) ? $data : ['error' => ['message' => Text::_('LIB_CRMPAYMENTS_INVALID_STRIPE_RESPONSE')]];
+    }
+
+    /**
+     * Creates a Stripe Subscription in incomplete status. The caller must
+     * confirm the returned clientSecret client-side (handles 3DS), after which
+     * Stripe bills automatically each cycle.
+     */
+    public function createSubscription(Registry $params, array $order): PaymentResult
+    {
+        if ((string) $params->get('payment_gateway', 'none') !== 'stripe') {
+            throw new \RuntimeException(Text::_('LIB_CRMPAYMENTS_RECURRING_STRIPE_ONLY'));
+        }
+
+        $method = trim((string) ($order['payment_method_token'] ?? $order['token'] ?? ''));
+        if ($method === '') {
+            return new PaymentResult(false, false, '', '', 'GET', [], Text::_('LIB_CRMPAYMENTS_MISSING_PAYMENT_METHOD'));
+        }
+
+        $frequency = strtolower((string) ($order['frequency'] ?? 'monthly'));
+        if (!isset(self::FREQUENCY_INTERVALS[$frequency])) {
+            $frequency = 'monthly';
+        }
+        [$interval, $intervalCount] = self::FREQUENCY_INTERVALS[$frequency];
+
+        $amount = (int) round(((float) ($order['amount'] ?? 0)) * 100);
+        if ($amount <= 0) {
+            return new PaymentResult(false, false, '', '', 'GET', [], Text::_('LIB_CRMPAYMENTS_INVALID_AMOUNT'));
+        }
+
+        $body = [
+            'items[0][price_data][currency]'                  => strtolower((string) ($order['currency'] ?? 'USD')),
+            'items[0][price_data][unit_amount]'               => $amount,
+            'items[0][price_data][recurring][interval]'       => $interval,
+            'items[0][price_data][recurring][interval_count]' => $intervalCount,
+            'items[0][price_data][product_data][name]'        => (string) ($order['description'] ?? Text::_('LIB_CRMPAYMENTS_RECURRING_DONATION')),
+            'default_payment_method'                          => $method,
+            'payment_behavior'                                => 'default_incomplete',
+            'payment_settings[save_default_payment_method]'   => 'on',
+            'collection_method'                               => 'charge_automatically',
+            'expand[0]'                                       => 'latest_invoice.payment_intent',
+        ];
+        if (!empty($order['reference_id'])) {
+            $body['metadata[reference_id]'] = (string) $order['reference_id'];
+        }
+        if (!empty($order['customer_email'])) {
+            $body['customer_email'] = (string) $order['customer_email'];
+        }
+
+        $sub = $this->stripeRequest($params, 'POST', self::STRIPE_SUBSCRIPTIONS_API, $body);
+
+        if (!empty($sub['error'])) {
+            return new PaymentResult(false, false, '', '', 'GET', [], (string) ($sub['error']['message'] ?? Text::_('LIB_CRMPAYMENTS_SUBSCRIPTION_DECLINED')));
+        }
+
+        $subId        = (string) ($sub['id'] ?? '');
+        $customer     = (string) ($sub['customer'] ?? '');
+        $clientSecret = $this->subscriptionClientSecret($params, $sub);
+
+        if (($sub['status'] ?? '') === 'active' && $clientSecret === '') {
+            return new PaymentResult(true, false, $subId, '', 'GET', [], Text::_('LIB_CRMPAYMENTS_SUBSCRIPTION_ACTIVE'), $subId, '', $customer);
+        }
+
+        if ($clientSecret === '') {
+            return new PaymentResult(false, false, $subId, '', 'GET', [], Text::_('LIB_CRMPAYMENTS_SUBSCRIPTION_UNCONFIRMED'), $subId, '', $customer);
+        }
+
+        return new PaymentResult(false, false, $subId, '', 'GET', [], '', $subId, $clientSecret, $customer);
+    }
+
+    private function subscriptionClientSecret(Registry $params, array $sub): string
+    {
+        $invoice = $sub['latest_invoice'] ?? null;
+        if (is_string($invoice) && $invoice !== '') {
+            $invoice = $this->stripeRequest($params, 'GET', self::STRIPE_INVOICES_API . '/' . $invoice);
+        }
+        if (!is_array($invoice)) {
+            return '';
+        }
+
+        $pi = $invoice['payment_intent'] ?? null;
+        if (is_string($pi) && $pi !== '') {
+            $pi = $this->stripeRequest($params, 'GET', self::STRIPE_PAYMENT_INTENTS_API . '/' . $pi);
+        }
+        if (is_array($pi)) {
+            return (string) ($pi['client_secret'] ?? '');
+        }
+
+        return '';
+    }
+
+    /** Returns the decoded Stripe subscription, or ['error' => ...]. */
+    public function getSubscription(Registry $params, string $subscriptionId): array
+    {
+        $id = preg_replace('/[^a-zA-Z0-9_]/', '', $subscriptionId);
+        if ($id === '') {
+            return ['error' => ['message' => Text::_('LIB_CRMPAYMENTS_INVALID_SUBSCRIPTION_ID')]];
+        }
+
+        return $this->stripeRequest($params, 'GET', self::STRIPE_SUBSCRIPTIONS_API . '/' . $id);
+    }
+
+    /** Schedules cancellation at the end of the current paid period. */
+    public function cancelSubscription(Registry $params, string $subscriptionId): array
+    {
+        $id = preg_replace('/[^a-zA-Z0-9_]/', '', $subscriptionId);
+        if ($id === '') {
+            return ['error' => ['message' => Text::_('LIB_CRMPAYMENTS_INVALID_SUBSCRIPTION_ID')]];
+        }
+
+        return $this->stripeRequest($params, 'POST', self::STRIPE_SUBSCRIPTIONS_API . '/' . $id, [
+            'cancel_at_period_end' => 'true',
+        ]);
+    }
+
+    /** Sets or clears cancel-at-period-end on a subscription. */
+    public function setCancelAtPeriodEnd(Registry $params, string $subscriptionId, bool $cancel): array
+    {
+        $id = preg_replace('/[^a-zA-Z0-9_]/', '', $subscriptionId);
+        if ($id === '') {
+            return ['error' => ['message' => Text::_('LIB_CRMPAYMENTS_INVALID_SUBSCRIPTION_ID')]];
+        }
+
+        return $this->stripeRequest($params, 'POST', self::STRIPE_SUBSCRIPTIONS_API . '/' . $id, [
+            'cancel_at_period_end' => $cancel ? 'true' : 'false',
+        ]);
+    }
+
+    /** Pauses ($paused=true) or resumes billing on a subscription. */
+    public function setSubscriptionPaused(Registry $params, string $subscriptionId, bool $paused): array
+    {
+        $id = preg_replace('/[^a-zA-Z0-9_]/', '', $subscriptionId);
+        if ($id === '') {
+            return ['error' => ['message' => Text::_('LIB_CRMPAYMENTS_INVALID_SUBSCRIPTION_ID')]];
+        }
+
+        $body = $paused
+            ? ['pause_collection[behavior]' => 'void']
+            : ['pause_collection' => ''];
+
+        return $this->stripeRequest($params, 'POST', self::STRIPE_SUBSCRIPTIONS_API . '/' . $id, $body);
+    }
+
+    /** Stripe Billing Portal URL so donors can update their card themselves. */
+    public function billingPortalUrl(Registry $params, string $customerId, string $returnUrl): string
+    {
+        $customerId = preg_replace('/[^a-zA-Z0-9_]/', '', $customerId);
+        if ($customerId === '') {
+            return '';
+        }
+
+        $res = $this->stripeRequest($params, 'POST', self::STRIPE_PORTAL_API, [
+            'customer'   => $customerId,
+            'return_url' => $returnUrl,
+        ]);
+
+        return (string) ($res['url'] ?? '');
+    }
+
+    // ---- PayPal Subscriptions (REST API) ------------------------------------
+    //
+    // Managed recurring billing via PayPal's v1 Billing Subscriptions API.
+    // Requires REST credentials (paypal_client_id / paypal_secret) in addition
+    // to the NVP credentials used by Express Checkout. The donor approves the
+    // subscription on PayPal's hosted page; PayPal then bills each cycle and
+    // notifies the site through webhooks.
+
+    private const PAYPAL_API_SANDBOX = 'https://api-m.sandbox.paypal.com';
+    private const PAYPAL_API_LIVE    = 'https://api-m.paypal.com';
+
+    private function paypalApiBase(Registry $params): string
+    {
+        return (bool) ((int) $params->get('gateway_test_mode', 1))
+            ? self::PAYPAL_API_SANDBOX
+            : self::PAYPAL_API_LIVE;
+    }
+
+    private function paypalAccessToken(Registry $params): string
+    {
+        $cacheKey = 'pp_token_' . md5($this->paypalApiBase($params) . '|' . (string) $params->get('paypal_client_id', ''));
+        $cache    = Factory::getCache('callback', 'crmpayments');
+        $cached   = $cache->get($cacheKey);
+        if (is_string($cached) && $cached !== '') {
+            return $cached;
+        }
+
+        $http = (new HttpFactory())->getHttp();
+        try {
+            $response = $http->post($this->paypalApiBase($params) . '/v1/oauth2/token', [
+                'headers' => [
+                    'Authorization' => 'Basic ' . base64_encode(
+                        trim((string) $params->get('paypal_client_id', '')) . ':' . trim((string) $params->get('paypal_secret', ''))
+                    ),
+                    'Content-Type'  => 'application/x-www-form-urlencoded',
+                ],
+                'data' => 'grant_type=client_credentials',
+            ]);
+        } catch (\Throwable $e) {
+            return '';
+        }
+
+        $data  = json_decode((string) $response->body, true);
+        $token = (string) ($data['access_token'] ?? '');
+        if ($token !== '') {
+            $cache->store($token, $cacheKey, 'crmpayments', max(60, (int) ($data['expires_in'] ?? 300) - 60));
+        }
+
+        return $token;
+    }
+
+    /**
+     * Calls the PayPal REST API. Returns the decoded JSON array, or
+     * ['error' => ['message' => ...]] on transport/HTTP failure.
+     */
+    private function paypalRestRequest(Registry $params, string $method, string $path, array $body = []): array
+    {
+        $token = $this->paypalAccessToken($params);
+        if ($token === '') {
+            return ['error' => ['message' => Text::_('LIB_CRMPAYMENTS_PAYPAL_AUTH_FAILED')]];
+        }
+
+        $http    = (new HttpFactory())->getHttp();
+        $options = [
+            'headers' => [
+                'Authorization' => 'Bearer ' . $token,
+                'Content-Type'  => 'application/json',
+                'Accept'        => 'application/json',
+            ],
+        ];
+        if ($method === 'GET' && $body) {
+            $options['query'] = $body;
+        } elseif ($body) {
+            $options['data'] = json_encode($body);
+        }
+
+        try {
+            $response = $method === 'GET'
+                ? $http->get($this->paypalApiBase($params) . $path, $options)
+                : $http->post($this->paypalApiBase($params) . $path, $options);
+        } catch (\Throwable $e) {
+            return ['error' => ['message' => $e->getMessage()]];
+        }
+
+        $data = json_decode((string) $response->body, true);
+
+        return is_array($data) ? $data : ['error' => ['message' => Text::_('LIB_CRMPAYMENTS_INVALID_PAYPAL_RESPONSE')]];
+    }
+
+    private function paypalError(array $res, string $fallback): string
+    {
+        if (!empty($res['error']['message'])) {
+            return (string) $res['error']['message'];
+        }
+        if (!empty($res['message'])) {
+            return (string) $res['message'];
+        }
+        if (!empty($res['name'])) {
+            return (string) $res['name'];
+        }
+
+        return $fallback;
+    }
+
+    private function paypalLink(array $res, string $rel): string
+    {
+        foreach ((array) ($res['links'] ?? []) as $link) {
+            if (($link['rel'] ?? '') === $rel && !empty($link['href'])) {
+                return (string) $link['href'];
+            }
+        }
+
+        return '';
+    }
+
+    /** Returns the cached catalog product ID, creating it on first use. */
+    private function paypalProductId(Registry $params): string
+    {
+        $cache = Factory::getCache('callback', 'crmpayments');
+        $id    = (string) $cache->get('pp_product');
+        if ($id !== '') {
+            return $id;
+        }
+
+        $res = $this->paypalRestRequest($params, 'POST', '/v1/catalogs/products', [
+            'name' => 'CRM Recurring Gift',
+            'type' => 'SERVICE',
+        ]);
+        $id = (string) ($res['id'] ?? '');
+        if ($id !== '') {
+            $cache->store($id, 'pp_product', 'crmpayments', 30 * 86400);
+        }
+
+        return $id;
+    }
+
+    /** Returns a billing plan ID for the given amount/frequency, creating it on first use. */
+    private function paypalPlanId(Registry $params, float $amount, string $currency, string $freqKey): string
+    {
+        $currency = strtoupper($currency);
+        $cacheKey = 'pp_plan_' . md5($amount . '|' . $currency . '|' . $freqKey);
+        $cache    = Factory::getCache('callback', 'crmpayments');
+        $id       = (string) $cache->get($cacheKey);
+        if ($id !== '') {
+            return $id;
+        }
+
+        $productId = $this->paypalProductId($params);
+        if ($productId === '') {
+            return '';
+        }
+
+        [$unit, $count] = $freqKey === 'yearly' ? ['YEAR', 1] : ($freqKey === 'quarterly' ? ['MONTH', 3] : ['MONTH', 1]);
+
+        $res = $this->paypalRestRequest($params, 'POST', '/v1/billing/plans', [
+            'product_id' => $productId,
+            'name'       => 'Recurring gift ' . $currency . ' ' . number_format($amount, 2) . ' ' . $freqKey,
+            'billing_cycles' => [[
+                'frequency' => ['interval_unit' => $unit, 'interval_count' => $count],
+                'tenure_type' => 'INFINITE',
+                'sequence'    => 1,
+                'total_cycles' => 0,
+                'pricing_scheme' => [
+                    'fixed_price' => ['value' => number_format($amount, 2, '.', ''), 'currency_code' => $currency],
+                ],
+            ]],
+            'payment_preferences' => [
+                'auto_bill_outstanding'      => true,
+                'setup_fee_failure_action'   => 'CONTINUE',
+                'payment_failure_threshold'  => 3,
+            ],
+        ]);
+
+        $id = (string) ($res['id'] ?? '');
+        if ($id !== '') {
+            $cache->store($id, $cacheKey, 'crmpayments', 30 * 86400);
+        }
+
+        return $id;
+    }
+
+    /**
+     * Creates a PayPal Billing Subscription and returns the hosted approval
+     * URL. The donor approves on paypal.com; PayPal activates the subscription
+     * and bills each cycle, notifying the site via webhook.
+     *
+     * $order keys: amount, currency, description, reference_id (contact id),
+     * customer_email, frequency ('monthly'|'quarterly'|'yearly'),
+     * return_url, cancel_url, brand_name.
+     */
+    public function createPayPalSubscription(Registry $params, array $order): PaymentResult
+    {
+        if ((string) $params->get('payment_gateway', 'none') !== 'paypal_express') {
+            throw new \RuntimeException(Text::_('LIB_CRMPAYMENTS_RECURRING_PAYPAL_GATEWAY'));
+        }
+
+        $amount = round((float) ($order['amount'] ?? 0), 2);
+        if ($amount <= 0) {
+            return new PaymentResult(false, false, '', '', 'GET', [], Text::_('LIB_CRMPAYMENTS_INVALID_AMOUNT'));
+        }
+
+        $freqKey = strtolower((string) ($order['frequency'] ?? 'monthly'));
+        if (!in_array($freqKey, ['monthly', 'quarterly', 'yearly'], true)) {
+            $freqKey = 'monthly';
+        }
+
+        $planId = $this->paypalPlanId($params, $amount, (string) ($order['currency'] ?? 'USD'), $freqKey);
+        if ($planId === '') {
+            return new PaymentResult(false, false, '', '', 'GET', [], Text::_('LIB_CRMPAYMENTS_PAYPAL_PLAN_FAILED'));
+        }
+
+        $body = [
+            'plan_id'   => $planId,
+            'custom_id' => substr((string) ($order['reference_id'] ?? ''), 0, 127),
+            'subscriber' => [
+                'email_address' => (string) ($order['customer_email'] ?? ''),
+            ],
+            'application_context' => [
+                'brand_name'          => (string) ($order['brand_name'] ?? Text::_('LIB_CRMPAYMENTS_RECURRING_DONATION')),
+                'locale'              => 'en-US',
+                'shipping_preference' => 'NO_SHIPPING',
+                'user_action'         => 'SUBSCRIBE_NOW',
+                'return_url'          => (string) ($order['return_url'] ?? ''),
+                'cancel_url'          => (string) ($order['cancel_url'] ?? ''),
+            ],
+        ];
+
+        $res      = $this->paypalRestRequest($params, 'POST', '/v1/billing/subscriptions', $body);
+        $subId    = (string) ($res['id'] ?? '');
+        $approveUrl = $this->paypalLink($res, 'approve');
+
+        if ($subId === '' || $approveUrl === '') {
+            return new PaymentResult(false, false, '', '', 'GET', [], $this->paypalError($res, Text::_('LIB_CRMPAYMENTS_PAYPAL_SUB_FAILED')));
+        }
+
+        return new PaymentResult(false, true, $subId, $approveUrl, 'GET', [], '', $subId, '', '');
+    }
+
+    /** Fetches a PayPal subscription. Returns the decoded array or ['error' => ...]. */
+    public function getPayPalSubscription(Registry $params, string $subscriptionId): array
+    {
+        $id = preg_replace('/[^A-Za-z0-9\-]/', '', $subscriptionId);
+        if ($id === '') {
+            return ['error' => ['message' => Text::_('LIB_CRMPAYMENTS_INVALID_SUBSCRIPTION_ID')]];
+        }
+
+        return $this->paypalRestRequest($params, 'GET', '/v1/billing/subscriptions/' . $id);
+    }
+
+    /** Suspends billing on a PayPal subscription. */
+    public function suspendPayPalSubscription(Registry $params, string $subscriptionId, string $reason = 'Donor request'): array
+    {
+        $id = preg_replace('/[^A-Za-z0-9\-]/', '', $subscriptionId);
+        if ($id === '') {
+            return ['error' => ['message' => Text::_('LIB_CRMPAYMENTS_INVALID_SUBSCRIPTION_ID')]];
+        }
+
+        return $this->paypalRestRequest($params, 'POST', '/v1/billing/subscriptions/' . $id . '/suspend', [
+            'reason' => $reason,
+        ]);
+    }
+
+    /** Reactivates a suspended PayPal subscription. */
+    public function activatePayPalSubscription(Registry $params, string $subscriptionId): array
+    {
+        $id = preg_replace('/[^A-Za-z0-9\-]/', '', $subscriptionId);
+        if ($id === '') {
+            return ['error' => ['message' => Text::_('LIB_CRMPAYMENTS_INVALID_SUBSCRIPTION_ID')]];
+        }
+
+        return $this->paypalRestRequest($params, 'POST', '/v1/billing/subscriptions/' . $id . '/activate', [
+            'reason' => 'Donor request',
+        ]);
+    }
+
+    /** Cancels a PayPal subscription immediately (PayPal has no cancel-at-period-end). */
+    public function cancelPayPalSubscription(Registry $params, string $subscriptionId, string $reason = 'Donor request'): array
+    {
+        $id = preg_replace('/[^A-Za-z0-9\-]/', '', $subscriptionId);
+        if ($id === '') {
+            return ['error' => ['message' => Text::_('LIB_CRMPAYMENTS_INVALID_SUBSCRIPTION_ID')]];
+        }
+
+        return $this->paypalRestRequest($params, 'POST', '/v1/billing/subscriptions/' . $id . '/cancel', [
+            'reason' => $reason,
+        ]);
     }
 
     private function mapResponse($response): PaymentResult

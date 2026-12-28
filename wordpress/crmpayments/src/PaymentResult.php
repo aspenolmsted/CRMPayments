@@ -18,6 +18,9 @@ final class PaymentResult
     public string $redirectMethod;
     public array $redirectData;
     public string $message;
+    public string $subscriptionId;
+    public string $clientSecret;
+    public string $customerId;
 
     public function __construct(
         bool $isSuccessful,
@@ -26,7 +29,10 @@ final class PaymentResult
         string $redirectUrl = '',
         string $redirectMethod = 'GET',
         array $redirectData = [],
-        string $message = ''
+        string $message = '',
+        string $subscriptionId = '',
+        string $clientSecret = '',
+        string $customerId = ''
     ) {
         $this->isSuccessful         = $isSuccessful;
         $this->isRedirect           = $isRedirect;
@@ -35,5 +41,8 @@ final class PaymentResult
         $this->redirectMethod       = $redirectMethod;
         $this->redirectData         = $redirectData;
         $this->message              = $message;
+        $this->subscriptionId       = $subscriptionId;
+        $this->clientSecret         = $clientSecret;
+        $this->customerId           = $customerId;
     }
 }
