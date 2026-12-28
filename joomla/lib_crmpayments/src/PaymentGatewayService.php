@@ -11,6 +11,7 @@ defined('_JEXEC') or die;
 
 use Joomla\Registry\Registry;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Cache\CacheControllerFactoryInterface;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Http\HttpFactory;
 use Omnipay\Common\GatewayInterface;
@@ -126,6 +127,16 @@ class PaymentGatewayService
         'yearly'    => ['year', 1],
     ];
 
+    /** Returns the default cache controller, or null when unavailable. */
+    private function cache()
+    {
+        try {
+            return Factory::getContainer()->get(CacheControllerFactoryInterface::class)->create();
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
     private function stripeRequest(Registry $params, string $method, string $url, array $body = []): array
     {
         $secretKey = trim((string) $params->get('stripe_secret_key', ''));
@@ -236,16 +247,16 @@ class PaymentGatewayService
      */
     private function stripeProductId(Registry $params, string $name): string
     {
-        $cache     = Factory::getCache('callback', 'crmpayments');
         $cacheKey  = 'stripe_product_' . md5($name . '|' . (string) $params->get('stripe_secret_key', ''));
-        $cached    = $cache->get($cacheKey);
+        $cache     = $this->cache();
+        $cached    = $cache === null ? null : $cache->get($cacheKey);
         if (is_string($cached) && $cached !== '') {
             return $cached;
         }
 
         $res = $this->stripeRequest($params, 'POST', self::STRIPE_PRODUCTS_API, ['name' => $name]);
         $id  = (string) ($res['id'] ?? '');
-        if ($id !== '') {
+        if ($id !== '' && $cache !== null) {
             $cache->store($id, $cacheKey, 'crmpayments', 30 * 86400);
         }
 
@@ -362,8 +373,8 @@ class PaymentGatewayService
     private function paypalAccessToken(Registry $params): string
     {
         $cacheKey = 'pp_token_' . md5($this->paypalApiBase($params) . '|' . (string) $params->get('paypal_client_id', ''));
-        $cache    = Factory::getCache('callback', 'crmpayments');
-        $cached   = $cache->get($cacheKey);
+        $cache    = $this->cache();
+        $cached   = $cache === null ? null : $cache->get($cacheKey);
         if (is_string($cached) && $cached !== '') {
             return $cached;
         }
@@ -386,7 +397,7 @@ class PaymentGatewayService
 
         $data  = json_decode((string) $response->body, true);
         $token = (string) ($data['access_token'] ?? '');
-        if ($token !== '') {
+        if ($token !== '' && $cache !== null) {
             $cache->store($token, $cacheKey, 'crmpayments', max(60, (int) ($data['expires_in'] ?? 300) - 60));
         }
 
@@ -459,8 +470,8 @@ class PaymentGatewayService
     /** Returns the cached catalog product ID, creating it on first use. */
     private function paypalProductId(Registry $params): string
     {
-        $cache = Factory::getCache('callback', 'crmpayments');
-        $id    = (string) $cache->get('pp_product');
+        $cache = $this->cache();
+        $id    = $cache === null ? '' : (string) $cache->get('pp_product');
         if ($id !== '') {
             return $id;
         }
@@ -470,7 +481,7 @@ class PaymentGatewayService
             'type' => 'SERVICE',
         ]);
         $id = (string) ($res['id'] ?? '');
-        if ($id !== '') {
+        if ($id !== '' && $cache !== null) {
             $cache->store($id, 'pp_product', 'crmpayments', 30 * 86400);
         }
 
@@ -482,8 +493,9 @@ class PaymentGatewayService
     {
         $currency = strtoupper($currency);
         $cacheKey = 'pp_plan_' . md5($amount . '|' . $currency . '|' . $freqKey);
-        $cache    = Factory::getCache('callback', 'crmpayments');
-        $id       = (string) $cache->get($cacheKey);
+        $cache    = $this->cache();
+        $cached   = $cache === null ? null : $cache->get($cacheKey);
+        $id       = is_string($cached) ? $cached : '';
         if ($id !== '') {
             return $id;
         }
@@ -515,7 +527,7 @@ class PaymentGatewayService
         ]);
 
         $id = (string) ($res['id'] ?? '');
-        if ($id !== '') {
+        if ($id !== '' && $cache !== null) {
             $cache->store($id, $cacheKey, 'crmpayments', 30 * 86400);
         }
 

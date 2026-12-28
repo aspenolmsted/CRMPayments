@@ -5,7 +5,7 @@
         <description>Shared Omnipay payment gateway library for CRMEvent and CRMFund Joomla extensions.</description>
         <element>crmpayments</element>
         <type>library</type>
-        <version>1.2.4</version>
+        <version>1.2.5</version>
         <client>0</client>
         <infourl title="CRM Payments">https://github.com/aspenolmsted/CRMPayments</infourl>
         <downloads>
@@ -14,7 +14,7 @@
         <tags>
             <tag>stable</tag>
         </tags>
-        <sha256>57326c2fd09e8e853aa6b15d73bc8717a79044e82b731dd8872df79b380ca2b8</sha256>
+        <sha256>05536fa3fed2ee115c26f3e7d929abe60bea62b6bc649ba9dadc2460d4c92ae5</sha256>
         <maintainer>Aspen Olmsted</maintainer>
         <maintainerurl>https://alliance.biz</maintainerurl>
         <targetplatform name="joomla" version="(4|5|6)\.[0-9]+"/>
