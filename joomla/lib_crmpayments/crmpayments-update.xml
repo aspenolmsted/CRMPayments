@@ -14,7 +14,7 @@
         <tags>
             <tag>stable</tag>
         </tags>
-        <sha256>db4c928cb693ce27e48dfca56c6e7ed34a7063b57b38ff77496692e810e67c86</sha256>
+        <sha256>6ce55335a6c6a05fffdc8c1a04f620559ffa012b94ee6d70b16643ea86913968</sha256>
         <maintainer>Aspen Olmsted</maintainer>
         <maintainerurl>https://alliance.biz</maintainerurl>
         <targetplatform name="joomla" version="(4|5|6)\.[0-9]+"/>

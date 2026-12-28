@@ -196,7 +196,7 @@ class PaymentGatewayService
             $body['metadata[reference_id]'] = (string) $order['reference_id'];
         }
         if (!empty($order['customer_email'])) {
-            $body['customer_email'] = (string) $order['customer_email'];
+            $body['metadata[email]'] = (string) $order['customer_email'];
         }
 
         $sub = $this->stripeRequest($params, 'POST', self::STRIPE_SUBSCRIPTIONS_API, $body);
