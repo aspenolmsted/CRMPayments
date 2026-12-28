@@ -208,9 +208,11 @@ class PaymentGatewayService
             'items[0][price_data][recurring][interval_count]' => $intervalCount,
             'default_payment_method'                          => $method,
             'payment_behavior'                                => 'default_incomplete',
-            'payment_settings[save_default_payment_method]'   => 'on',
+            'payment_settings[save_default_payment_method]'   => 'on_subscription',
             'collection_method'                               => 'charge_automatically',
-            'expand[0]'                                       => 'latest_invoice.payment_intent',
+            'expand[0]'                                       => 'latest_invoice',
+            'expand[1]'                                       => 'latest_invoice.payments',
+            'expand[2]'                                       => 'latest_invoice.payments.data.payment.payment_intent',
         ];
         if (!empty($order['reference_id'])) {
             $body['metadata[reference_id]'] = (string) $order['reference_id'];
@@ -274,6 +276,10 @@ class PaymentGatewayService
         }
 
         $pi = $invoice['payment_intent'] ?? null;
+        if (empty($pi)) {
+            // Newer Stripe API versions expose invoice payments instead.
+            $pi = $invoice['payments']['data'][0]['payment']['payment_intent'] ?? null;
+        }
         if (is_string($pi) && $pi !== '') {
             $pi = $this->stripeRequest($params, 'GET', self::STRIPE_PAYMENT_INTENTS_API . '/' . $pi);
         }
