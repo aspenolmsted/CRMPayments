@@ -2,7 +2,7 @@
 /**
  * Plugin Name: CRM Payments
  * Description: Shared payment gateway library (Stripe, PayPal Express) used by the CRMEvent and CRMFund Donate plugins.
- * Version: 1.2.2
+ * Version: 1.2.3
  * Requires PHP: 7.4
  * License: GPL-2.0-or-later
  */

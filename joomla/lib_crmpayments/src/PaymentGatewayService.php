@@ -115,6 +115,7 @@ class PaymentGatewayService
     // ---- Subscriptions (Stripe-managed recurring billing) -------------------
 
     private const STRIPE_SUBSCRIPTIONS_API = 'https://api.stripe.com/v1/subscriptions';
+    private const STRIPE_PRODUCTS_API      = 'https://api.stripe.com/v1/products';
     private const STRIPE_INVOICES_API      = 'https://api.stripe.com/v1/invoices';
     private const STRIPE_PAYMENT_INTENTS_API = 'https://api.stripe.com/v1/payment_intents';
     private const STRIPE_PORTAL_API        = 'https://api.stripe.com/v1/billing_portal/sessions';
@@ -180,12 +181,20 @@ class PaymentGatewayService
             return new PaymentResult(false, false, '', '', 'GET', [], Text::_('LIB_CRMPAYMENTS_INVALID_AMOUNT'));
         }
 
+        $productName = (string) ($order['description'] ?? '') !== ''
+            ? (string) $order['description']
+            : Text::_('LIB_CRMPAYMENTS_RECURRING_DONATION');
+        $productId   = $this->stripeProductId($params, $productName);
+        if ($productId === '') {
+            return new PaymentResult(false, false, '', '', 'GET', [], Text::_('LIB_CRMPAYMENTS_SUBSCRIPTION_DECLINED'));
+        }
+
         $body = [
             'items[0][price_data][currency]'                  => strtolower((string) ($order['currency'] ?? 'USD')),
             'items[0][price_data][unit_amount]'               => $amount,
+            'items[0][price_data][product]'                   => $productId,
             'items[0][price_data][recurring][interval]'       => $interval,
             'items[0][price_data][recurring][interval_count]' => $intervalCount,
-            'items[0][price_data][product_data][name]'        => (string) ($order['description'] ?? Text::_('LIB_CRMPAYMENTS_RECURRING_DONATION')),
             'default_payment_method'                          => $method,
             'payment_behavior'                                => 'default_incomplete',
             'payment_settings[save_default_payment_method]'   => 'on',
@@ -218,6 +227,29 @@ class PaymentGatewayService
         }
 
         return new PaymentResult(false, false, $subId, '', 'GET', [], '', $subId, $clientSecret, $customer);
+    }
+
+    /**
+     * Returns a Stripe Product ID for the given name, creating the product on
+     * first use. Newer Stripe API versions no longer accept inline
+     * price_data[product_data], so subscriptions must reference a product.
+     */
+    private function stripeProductId(Registry $params, string $name): string
+    {
+        $cache     = Factory::getCache('callback', 'crmpayments');
+        $cacheKey  = 'stripe_product_' . md5($name . '|' . (string) $params->get('stripe_secret_key', ''));
+        $cached    = $cache->get($cacheKey);
+        if (is_string($cached) && $cached !== '') {
+            return $cached;
+        }
+
+        $res = $this->stripeRequest($params, 'POST', self::STRIPE_PRODUCTS_API, ['name' => $name]);
+        $id  = (string) ($res['id'] ?? '');
+        if ($id !== '') {
+            $cache->store($id, $cacheKey, 'crmpayments', 30 * 86400);
+        }
+
+        return $id;
     }
 
     private function subscriptionClientSecret(Registry $params, array $sub): string

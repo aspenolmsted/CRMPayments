@@ -12,6 +12,7 @@ class PaymentGatewayService
 {
     private const STRIPE_API = 'https://api.stripe.com/v1/payment_intents';
     private const STRIPE_SUBSCRIPTIONS_API = 'https://api.stripe.com/v1/subscriptions';
+    private const STRIPE_PRODUCTS_API      = 'https://api.stripe.com/v1/products';
     private const STRIPE_INVOICES_API = 'https://api.stripe.com/v1/invoices';
     private const STRIPE_PORTAL_API = 'https://api.stripe.com/v1/billing_portal/sessions';
 
@@ -171,12 +172,20 @@ class PaymentGatewayService
             return new PaymentResult(false, false, '', '', 'GET', [], 'Invalid subscription amount.');
         }
 
+        $productName = (string) ($order['description'] ?? '') !== ''
+            ? (string) $order['description']
+            : 'Recurring Donation';
+        $productId   = $this->stripeProductId($params, $productName);
+        if ($productId === '') {
+            return new PaymentResult(false, false, '', '', 'GET', [], 'Could not create the Stripe product for this subscription.');
+        }
+
         $body = [
             'items[0][price_data][currency]'                 => strtolower((string) ($order['currency'] ?? 'USD')),
             'items[0][price_data][unit_amount]'              => $amount,
+            'items[0][price_data][product]'                  => $productId,
             'items[0][price_data][recurring][interval]'      => $interval,
             'items[0][price_data][recurring][interval_count]' => $intervalCount,
-            'items[0][price_data][product_data][name]'       => (string) ($order['description'] ?? 'Recurring Donation'),
             'default_payment_method'                         => $method,
             'payment_behavior'                               => 'default_incomplete',
             'payment_settings[save_default_payment_method]'  => 'on',
@@ -213,6 +222,28 @@ class PaymentGatewayService
     }
 
     /** Extracts the invoice PaymentIntent client secret, expanding the invoice if needed. */
+    /**
+     * Returns a Stripe Product ID for the given name, creating the product on
+     * first use. Newer Stripe API versions no longer accept inline
+     * price_data[product_data], so subscriptions must reference a product.
+     */
+    private function stripeProductId($params, string $name): string
+    {
+        $cacheKey = 'crm_stripe_product_' . md5($name . '|' . (string) $params->get('stripe_secret_key', ''));
+        $cached   = get_transient($cacheKey);
+        if (is_string($cached) && $cached !== '') {
+            return $cached;
+        }
+
+        $res = $this->stripeRequest($params, 'POST', self::STRIPE_PRODUCTS_API, ['name' => $name]);
+        $id  = (string) ($res['id'] ?? '');
+        if ($id !== '') {
+            set_transient($cacheKey, $id, 30 * DAY_IN_SECONDS);
+        }
+
+        return $id;
+    }
+
     private function subscriptionClientSecret(array $sub, $params = null): string
     {
         $invoice = $sub['latest_invoice'] ?? null;
