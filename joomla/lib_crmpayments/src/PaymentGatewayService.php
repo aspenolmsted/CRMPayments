@@ -132,20 +132,18 @@ class PaymentGatewayService
             return ['error' => ['message' => Text::_('LIB_CRMPAYMENTS_STRIPE_KEY_MISSING')]];
         }
 
-        $http = (new HttpFactory())->getHttp();
-        $options = [
-            'headers' => ['Authorization' => 'Bearer ' . $secretKey],
-        ];
-        if ($method === 'GET' && $body) {
-            $options['query'] = $body;
-        } elseif ($body) {
-            $options['data'] = $body;
-        }
+        $http    = (new HttpFactory())->getHttp();
+        $headers = ['Authorization' => 'Bearer ' . $secretKey];
 
         try {
-            $response = $method === 'GET'
-                ? $http->get($url, $options)
-                : $http->post($url, $options);
+            if ($method === 'GET') {
+                if ($body) {
+                    $url .= (strpos($url, '?') === false ? '?' : '&') . http_build_query($body);
+                }
+                $response = $http->get($url, $headers);
+            } else {
+                $response = $http->post($url, $body, $headers);
+            }
         } catch (\Throwable $e) {
             return ['error' => ['message' => $e->getMessage()]];
         }
@@ -340,15 +338,16 @@ class PaymentGatewayService
 
         $http = (new HttpFactory())->getHttp();
         try {
-            $response = $http->post($this->paypalApiBase($params) . '/v1/oauth2/token', [
-                'headers' => [
+            $response = $http->post(
+                $this->paypalApiBase($params) . '/v1/oauth2/token',
+                'grant_type=client_credentials',
+                [
                     'Authorization' => 'Basic ' . base64_encode(
                         trim((string) $params->get('paypal_client_id', '')) . ':' . trim((string) $params->get('paypal_secret', ''))
                     ),
                     'Content-Type'  => 'application/x-www-form-urlencoded',
-                ],
-                'data' => 'grant_type=client_credentials',
-            ]);
+                ]
+            );
         } catch (\Throwable $e) {
             return '';
         }
@@ -374,23 +373,22 @@ class PaymentGatewayService
         }
 
         $http    = (new HttpFactory())->getHttp();
-        $options = [
-            'headers' => [
-                'Authorization' => 'Bearer ' . $token,
-                'Content-Type'  => 'application/json',
-                'Accept'        => 'application/json',
-            ],
+        $headers = [
+            'Authorization' => 'Bearer ' . $token,
+            'Content-Type'  => 'application/json',
+            'Accept'        => 'application/json',
         ];
-        if ($method === 'GET' && $body) {
-            $options['query'] = $body;
-        } elseif ($body) {
-            $options['data'] = json_encode($body);
-        }
+        $url     = $this->paypalApiBase($params) . $path;
 
         try {
-            $response = $method === 'GET'
-                ? $http->get($this->paypalApiBase($params) . $path, $options)
-                : $http->post($this->paypalApiBase($params) . $path, $options);
+            if ($method === 'GET') {
+                if ($body) {
+                    $url .= (strpos($url, '?') === false ? '?' : '&') . http_build_query($body);
+                }
+                $response = $http->get($url, $headers);
+            } else {
+                $response = $http->post($url, json_encode($body), $headers);
+            }
         } catch (\Throwable $e) {
             return ['error' => ['message' => $e->getMessage()]];
         }
