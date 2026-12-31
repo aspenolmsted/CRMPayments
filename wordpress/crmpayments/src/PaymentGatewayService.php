@@ -13,6 +13,8 @@ class PaymentGatewayService
     private const STRIPE_API = 'https://api.stripe.com/v1/payment_intents';
     private const STRIPE_SUBSCRIPTIONS_API = 'https://api.stripe.com/v1/subscriptions';
     private const STRIPE_PRODUCTS_API      = 'https://api.stripe.com/v1/products';
+    private const STRIPE_CUSTOMERS_API     = 'https://api.stripe.com/v1/customers';
+    private const STRIPE_PAYMENT_METHODS_API = 'https://api.stripe.com/v1/payment_methods';
     private const STRIPE_INVOICES_API = 'https://api.stripe.com/v1/invoices';
     private const STRIPE_PORTAL_API = 'https://api.stripe.com/v1/billing_portal/sessions';
 
@@ -180,7 +182,23 @@ class PaymentGatewayService
             return new PaymentResult(false, false, '', '', 'GET', [], 'Could not create the Stripe product for this subscription.');
         }
 
+        $customerId = $this->stripeCustomerId($params, $order);
+        if ($customerId === '') {
+            return new PaymentResult(false, false, '', '', 'GET', [], 'Could not create the Stripe customer for this subscription.');
+        }
+
+        // The payment method from Stripe.js is unattached; newer API versions
+        // require it on the customer before it can become the default.
+        $pmId    = preg_replace('/[^a-zA-Z0-9_]/', '', $method);
+        $attach  = $this->stripeRequest($params, 'POST', self::STRIPE_PAYMENT_METHODS_API . '/' . $pmId . '/attach', [
+            'customer' => $customerId,
+        ]);
+        if (!empty($attach['error']) && ($attach['error']['code'] ?? '') !== 'payment_method_already_attached') {
+            return new PaymentResult(false, false, '', '', 'GET', [], (string) ($attach['error']['message'] ?? 'Subscription declined by gateway.'));
+        }
+
         $body = [
+            'customer'                                   => $customerId,
             'items[0][price_data][currency]'                 => strtolower((string) ($order['currency'] ?? 'USD')),
             'items[0][price_data][unit_amount]'              => $amount,
             'items[0][price_data][product]'                  => $productId,
@@ -244,6 +262,43 @@ class PaymentGatewayService
         }
 
         return $id;
+    }
+
+    /**
+     * Resolves the Stripe customer for a subscription: reuses order
+     * customer_id when provided, looks up an existing customer by email,
+     * otherwise creates one. Newer Stripe API versions require an explicit
+     * customer on subscription create.
+     */
+    private function stripeCustomerId($params, array $order): string
+    {
+        $existing = trim((string) ($order['customer_id'] ?? ''));
+        if ($existing !== '') {
+            return $existing;
+        }
+
+        $email = trim((string) ($order['customer_email'] ?? ''));
+        if ($email !== '') {
+            $found = $this->stripeRequest($params, 'GET', self::STRIPE_CUSTOMERS_API, [
+                'email' => $email,
+                'limit' => 1,
+            ]);
+            $id = (string) ($found['data'][0]['id'] ?? '');
+            if ($id !== '') {
+                return $id;
+            }
+        }
+
+        $body = [];
+        if ($email !== '') {
+            $body['email'] = $email;
+        }
+        if (!empty($order['reference_id'])) {
+            $body['metadata[reference_id]'] = (string) $order['reference_id'];
+        }
+        $res = $this->stripeRequest($params, 'POST', self::STRIPE_CUSTOMERS_API, $body);
+
+        return (string) ($res['id'] ?? '');
     }
 
     private function subscriptionClientSecret(array $sub, $params = null): string
@@ -575,7 +630,7 @@ class PaymentGatewayService
             'name'       => 'Recurring gift ' . $currency . ' ' . number_format($amount, 2) . ' ' . $freqKey,
             'billing_cycles' => [[
                 'frequency' => ['interval_unit' => $unit, 'interval_count' => $count],
-                'tenure_type' => 'INFINITE',
+                'tenure_type' => 'REGULAR',
                 'sequence'    => 1,
                 'total_cycles' => 0,
                 'pricing_scheme' => [

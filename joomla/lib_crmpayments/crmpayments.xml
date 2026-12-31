@@ -8,7 +8,7 @@
     <creationDate>2026-11-27</creationDate>
     <copyright>Copyright (C) 2026 Alliance.biz. All rights reserved.</copyright>
     <license>GNU General Public License version 2 or later</license>
-    <version>1.2.7</version>
+    <version>1.2.11</version>
     <description>Shared Omnipay payment gateway library for CRMEvent and CRMFund Joomla extensions.</description>
 
     <files>

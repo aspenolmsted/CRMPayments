@@ -21,6 +21,9 @@ class PaymentGatewayService
 {
     private static bool $autoloaded = false;
 
+    /** Most recent PayPal REST error detail, for surfacing to callers. */
+    private string $lastPaypalError = '';
+
     private static function bootAutoloader(): void
     {
         if (self::$autoloaded) {
@@ -29,7 +32,7 @@ class PaymentGatewayService
 
         $autoload = dirname(__DIR__) . '/vendor/autoload.php';
         if (!is_file($autoload)) {
-            throw new \RuntimeException(Text::_('LIB_CRMPAYMENTS_VENDOR_AUTLOADER_MISSING'));
+            throw new \RuntimeException(self::tr('LIB_CRMPAYMENTS_VENDOR_AUTLOADER_MISSING', 'CRM Payments vendor autoloader is missing. Run Composer install before packaging.'));
         }
 
         require_once $autoload;
@@ -63,7 +66,7 @@ class PaymentGatewayService
                 return $gateway;
 
             default:
-                throw new \RuntimeException(Text::_('LIB_CRMPAYMENTS_NO_GATEWAY'));
+                throw new \RuntimeException(self::tr('LIB_CRMPAYMENTS_NO_GATEWAY', 'No active payment gateway is configured.'));
         }
     }
 
@@ -77,7 +80,7 @@ class PaymentGatewayService
         $requestData = [
             'amount'        => number_format((float) $order['amount'], 2, '.', ''),
             'currency'      => strtoupper((string) ($order['currency'] ?? 'USD')),
-            'description'   => (string) ($order['description'] ?? Text::_('LIB_CRMPAYMENTS_ONLINE_PAYMENT')),
+            'description'   => (string) ($order['description'] ?? self::tr('LIB_CRMPAYMENTS_ONLINE_PAYMENT', 'Online Payment')),
             'transactionId' => (string) ($order['reference_id'] ?? ''),
             'returnUrl'     => (string) ($order['return_url'] ?? ''),
             'cancelUrl'     => (string) ($order['cancel_url'] ?? ''),
@@ -117,6 +120,8 @@ class PaymentGatewayService
 
     private const STRIPE_SUBSCRIPTIONS_API = 'https://api.stripe.com/v1/subscriptions';
     private const STRIPE_PRODUCTS_API      = 'https://api.stripe.com/v1/products';
+    private const STRIPE_CUSTOMERS_API     = 'https://api.stripe.com/v1/customers';
+    private const STRIPE_PAYMENT_METHODS_API = 'https://api.stripe.com/v1/payment_methods';
     private const STRIPE_INVOICES_API      = 'https://api.stripe.com/v1/invoices';
     private const STRIPE_PAYMENT_INTENTS_API = 'https://api.stripe.com/v1/payment_intents';
     private const STRIPE_PORTAL_API        = 'https://api.stripe.com/v1/billing_portal/sessions';
@@ -137,11 +142,22 @@ class PaymentGatewayService
         }
     }
 
+    /**
+     * Translates a language key, falling back to the supplied English text
+     * when the library's language file is not loaded in the current context.
+     */
+    private static function tr(string $key, string $fallback): string
+    {
+        $text = Text::_($key);
+
+        return $text === $key ? $fallback : $text;
+    }
+
     private function stripeRequest(Registry $params, string $method, string $url, array $body = []): array
     {
         $secretKey = trim((string) $params->get('stripe_secret_key', ''));
         if ($secretKey === '') {
-            return ['error' => ['message' => Text::_('LIB_CRMPAYMENTS_STRIPE_KEY_MISSING')]];
+            return ['error' => ['message' => self::tr('LIB_CRMPAYMENTS_STRIPE_KEY_MISSING', 'Stripe secret key is not configured in the payment settings.')]];
         }
 
         $http    = (new HttpFactory())->getHttp();
@@ -162,7 +178,7 @@ class PaymentGatewayService
 
         $data = json_decode((string) $response->body, true);
 
-        return is_array($data) ? $data : ['error' => ['message' => Text::_('LIB_CRMPAYMENTS_INVALID_STRIPE_RESPONSE')]];
+        return is_array($data) ? $data : ['error' => ['message' => self::tr('LIB_CRMPAYMENTS_INVALID_STRIPE_RESPONSE', 'Invalid response from Stripe.')]];
     }
 
     /**
@@ -173,12 +189,12 @@ class PaymentGatewayService
     public function createSubscription(Registry $params, array $order): PaymentResult
     {
         if ((string) $params->get('payment_gateway', 'none') !== 'stripe') {
-            throw new \RuntimeException(Text::_('LIB_CRMPAYMENTS_RECURRING_STRIPE_ONLY'));
+            throw new \RuntimeException(self::tr('LIB_CRMPAYMENTS_RECURRING_STRIPE_ONLY', 'Recurring gifts currently require the Stripe gateway.'));
         }
 
         $method = trim((string) ($order['payment_method_token'] ?? $order['token'] ?? ''));
         if ($method === '') {
-            return new PaymentResult(false, false, '', '', 'GET', [], Text::_('LIB_CRMPAYMENTS_MISSING_PAYMENT_METHOD'));
+            return new PaymentResult(false, false, '', '', 'GET', [], self::tr('LIB_CRMPAYMENTS_MISSING_PAYMENT_METHOD', 'Missing payment method.'));
         }
 
         $frequency = strtolower((string) ($order['frequency'] ?? 'monthly'));
@@ -189,18 +205,34 @@ class PaymentGatewayService
 
         $amount = (int) round(((float) ($order['amount'] ?? 0)) * 100);
         if ($amount <= 0) {
-            return new PaymentResult(false, false, '', '', 'GET', [], Text::_('LIB_CRMPAYMENTS_INVALID_AMOUNT'));
+            return new PaymentResult(false, false, '', '', 'GET', [], self::tr('LIB_CRMPAYMENTS_INVALID_AMOUNT', 'Invalid subscription amount.'));
         }
 
         $productName = (string) ($order['description'] ?? '') !== ''
             ? (string) $order['description']
-            : Text::_('LIB_CRMPAYMENTS_RECURRING_DONATION');
+            : self::tr('LIB_CRMPAYMENTS_RECURRING_DONATION', 'Recurring Donation');
         $productId   = $this->stripeProductId($params, $productName);
         if ($productId === '') {
-            return new PaymentResult(false, false, '', '', 'GET', [], Text::_('LIB_CRMPAYMENTS_SUBSCRIPTION_DECLINED'));
+            return new PaymentResult(false, false, '', '', 'GET', [], self::tr('LIB_CRMPAYMENTS_SUBSCRIPTION_DECLINED', 'Subscription declined by gateway.'));
+        }
+
+        $customerId = $this->stripeCustomerId($params, $order);
+        if ($customerId === '') {
+            return new PaymentResult(false, false, '', '', 'GET', [], self::tr('LIB_CRMPAYMENTS_CUSTOMER_CREATE_FAILED', 'Could not create the Stripe customer for this subscription.'));
+        }
+
+        // The payment method from Stripe.js is unattached; Basil requires it
+        // on the customer before it can become the subscription default.
+        $pmId = preg_replace('/[^a-zA-Z0-9_]/', '', $method);
+        $attach = $this->stripeRequest($params, 'POST', self::STRIPE_PAYMENT_METHODS_API . '/' . $pmId . '/attach', [
+            'customer' => $customerId,
+        ]);
+        if (!empty($attach['error']) && ($attach['error']['code'] ?? '') !== 'payment_method_already_attached') {
+            return new PaymentResult(false, false, '', '', 'GET', [], (string) ($attach['error']['message'] ?? self::tr('LIB_CRMPAYMENTS_SUBSCRIPTION_DECLINED', 'Subscription declined by gateway.')));
         }
 
         $body = [
+            'customer'                                            => $customerId,
             'items[0][price_data][currency]'                  => strtolower((string) ($order['currency'] ?? 'USD')),
             'items[0][price_data][unit_amount]'               => $amount,
             'items[0][price_data][product]'                   => $productId,
@@ -224,7 +256,7 @@ class PaymentGatewayService
         $sub = $this->stripeRequest($params, 'POST', self::STRIPE_SUBSCRIPTIONS_API, $body);
 
         if (!empty($sub['error'])) {
-            return new PaymentResult(false, false, '', '', 'GET', [], (string) ($sub['error']['message'] ?? Text::_('LIB_CRMPAYMENTS_SUBSCRIPTION_DECLINED')));
+            return new PaymentResult(false, false, '', '', 'GET', [], (string) ($sub['error']['message'] ?? self::tr('LIB_CRMPAYMENTS_SUBSCRIPTION_DECLINED', 'Subscription declined by gateway.')));
         }
 
         $subId        = (string) ($sub['id'] ?? '');
@@ -232,11 +264,11 @@ class PaymentGatewayService
         $clientSecret = $this->subscriptionClientSecret($params, $sub);
 
         if (($sub['status'] ?? '') === 'active' && $clientSecret === '') {
-            return new PaymentResult(true, false, $subId, '', 'GET', [], Text::_('LIB_CRMPAYMENTS_SUBSCRIPTION_ACTIVE'), $subId, '', $customer);
+            return new PaymentResult(true, false, $subId, '', 'GET', [], self::tr('LIB_CRMPAYMENTS_SUBSCRIPTION_ACTIVE', 'Subscription active.'), $subId, '', $customer);
         }
 
         if ($clientSecret === '') {
-            return new PaymentResult(false, false, $subId, '', 'GET', [], Text::_('LIB_CRMPAYMENTS_SUBSCRIPTION_UNCONFIRMED'), $subId, '', $customer);
+            return new PaymentResult(false, false, $subId, '', 'GET', [], self::tr('LIB_CRMPAYMENTS_SUBSCRIPTION_UNCONFIRMED', 'Subscription created but could not be confirmed.'), $subId, '', $customer);
         }
 
         return new PaymentResult(false, false, $subId, '', 'GET', [], '', $subId, $clientSecret, $customer);
@@ -263,6 +295,43 @@ class PaymentGatewayService
         }
 
         return $id;
+    }
+
+    /**
+     * Resolves the Stripe customer for a subscription: reuses order
+     * customer_id when provided, looks up an existing customer by email,
+     * otherwise creates one. Newer Stripe API versions require an explicit
+     * customer on subscription create.
+     */
+    private function stripeCustomerId(Registry $params, array $order): string
+    {
+        $existing = trim((string) ($order['customer_id'] ?? ''));
+        if ($existing !== '') {
+            return $existing;
+        }
+
+        $email = trim((string) ($order['customer_email'] ?? ''));
+        if ($email !== '') {
+            $found = $this->stripeRequest($params, 'GET', self::STRIPE_CUSTOMERS_API, [
+                'email' => $email,
+                'limit' => 1,
+            ]);
+            $id = (string) ($found['data'][0]['id'] ?? '');
+            if ($id !== '') {
+                return $id;
+            }
+        }
+
+        $body = [];
+        if ($email !== '') {
+            $body['email'] = $email;
+        }
+        if (!empty($order['reference_id'])) {
+            $body['metadata[reference_id]'] = (string) $order['reference_id'];
+        }
+        $res = $this->stripeRequest($params, 'POST', self::STRIPE_CUSTOMERS_API, $body);
+
+        return (string) ($res['id'] ?? '');
     }
 
     private function subscriptionClientSecret(Registry $params, array $sub): string
@@ -295,7 +364,7 @@ class PaymentGatewayService
     {
         $id = preg_replace('/[^a-zA-Z0-9_]/', '', $subscriptionId);
         if ($id === '') {
-            return ['error' => ['message' => Text::_('LIB_CRMPAYMENTS_INVALID_SUBSCRIPTION_ID')]];
+            return ['error' => ['message' => self::tr('LIB_CRMPAYMENTS_INVALID_SUBSCRIPTION_ID', 'Invalid subscription id.')]];
         }
 
         return $this->stripeRequest($params, 'GET', self::STRIPE_SUBSCRIPTIONS_API . '/' . $id);
@@ -306,7 +375,7 @@ class PaymentGatewayService
     {
         $id = preg_replace('/[^a-zA-Z0-9_]/', '', $subscriptionId);
         if ($id === '') {
-            return ['error' => ['message' => Text::_('LIB_CRMPAYMENTS_INVALID_SUBSCRIPTION_ID')]];
+            return ['error' => ['message' => self::tr('LIB_CRMPAYMENTS_INVALID_SUBSCRIPTION_ID', 'Invalid subscription id.')]];
         }
 
         return $this->stripeRequest($params, 'POST', self::STRIPE_SUBSCRIPTIONS_API . '/' . $id, [
@@ -319,7 +388,7 @@ class PaymentGatewayService
     {
         $id = preg_replace('/[^a-zA-Z0-9_]/', '', $subscriptionId);
         if ($id === '') {
-            return ['error' => ['message' => Text::_('LIB_CRMPAYMENTS_INVALID_SUBSCRIPTION_ID')]];
+            return ['error' => ['message' => self::tr('LIB_CRMPAYMENTS_INVALID_SUBSCRIPTION_ID', 'Invalid subscription id.')]];
         }
 
         return $this->stripeRequest($params, 'POST', self::STRIPE_SUBSCRIPTIONS_API . '/' . $id, [
@@ -332,7 +401,7 @@ class PaymentGatewayService
     {
         $id = preg_replace('/[^a-zA-Z0-9_]/', '', $subscriptionId);
         if ($id === '') {
-            return ['error' => ['message' => Text::_('LIB_CRMPAYMENTS_INVALID_SUBSCRIPTION_ID')]];
+            return ['error' => ['message' => self::tr('LIB_CRMPAYMENTS_INVALID_SUBSCRIPTION_ID', 'Invalid subscription id.')]];
         }
 
         $body = $paused
@@ -418,7 +487,7 @@ class PaymentGatewayService
     {
         $token = $this->paypalAccessToken($params);
         if ($token === '') {
-            return ['error' => ['message' => Text::_('LIB_CRMPAYMENTS_PAYPAL_AUTH_FAILED')]];
+            return ['error' => ['message' => self::tr('LIB_CRMPAYMENTS_PAYPAL_AUTH_FAILED', 'Could not authenticate with PayPal (check REST client ID/secret).')]];
         }
 
         $http    = (new HttpFactory())->getHttp();
@@ -444,7 +513,16 @@ class PaymentGatewayService
 
         $data = json_decode((string) $response->body, true);
 
-        return is_array($data) ? $data : ['error' => ['message' => Text::_('LIB_CRMPAYMENTS_INVALID_PAYPAL_RESPONSE')]];
+        $this->lastPaypalError = '';
+        if (is_array($data)) {
+            if (isset($data['error']['message'])) {
+                $this->lastPaypalError = (string) $data['error']['message'];
+            } elseif (isset($data['message'], $data['name'])) {
+                $this->lastPaypalError = (string) $data['message'] . ' (' . (string) $data['name'] . ')';
+            }
+        }
+
+        return is_array($data) ? $data : ['error' => ['message' => self::tr('LIB_CRMPAYMENTS_INVALID_PAYPAL_RESPONSE', 'Invalid response from PayPal.')]];
     }
 
     private function paypalError(array $res, string $fallback): string
@@ -518,7 +596,7 @@ class PaymentGatewayService
             'name'       => 'Recurring gift ' . $currency . ' ' . number_format($amount, 2) . ' ' . $freqKey,
             'billing_cycles' => [[
                 'frequency' => ['interval_unit' => $unit, 'interval_count' => $count],
-                'tenure_type' => 'INFINITE',
+                'tenure_type' => 'REGULAR',
                 'sequence'    => 1,
                 'total_cycles' => 0,
                 'pricing_scheme' => [
@@ -552,12 +630,12 @@ class PaymentGatewayService
     public function createPayPalSubscription(Registry $params, array $order): PaymentResult
     {
         if ((string) $params->get('payment_gateway', 'none') !== 'paypal_express') {
-            throw new \RuntimeException(Text::_('LIB_CRMPAYMENTS_RECURRING_PAYPAL_GATEWAY'));
+            throw new \RuntimeException(self::tr('LIB_CRMPAYMENTS_RECURRING_PAYPAL_GATEWAY', 'Recurring gifts via PayPal require the PayPal gateway.'));
         }
 
         $amount = round((float) ($order['amount'] ?? 0), 2);
         if ($amount <= 0) {
-            return new PaymentResult(false, false, '', '', 'GET', [], Text::_('LIB_CRMPAYMENTS_INVALID_AMOUNT'));
+            return new PaymentResult(false, false, '', '', 'GET', [], self::tr('LIB_CRMPAYMENTS_INVALID_AMOUNT', 'Invalid subscription amount.'));
         }
 
         $freqKey = strtolower((string) ($order['frequency'] ?? 'monthly'));
@@ -567,7 +645,8 @@ class PaymentGatewayService
 
         $planId = $this->paypalPlanId($params, $amount, (string) ($order['currency'] ?? 'USD'), $freqKey);
         if ($planId === '') {
-            return new PaymentResult(false, false, '', '', 'GET', [], Text::_('LIB_CRMPAYMENTS_PAYPAL_PLAN_FAILED'));
+            $detail = $this->lastPaypalError !== '' ? ' — ' . $this->lastPaypalError : '';
+            return new PaymentResult(false, false, '', '', 'GET', [], self::tr('LIB_CRMPAYMENTS_PAYPAL_PLAN_FAILED', 'Could not create a PayPal billing plan.') . $detail);
         }
 
         $body = [
@@ -577,7 +656,7 @@ class PaymentGatewayService
                 'email_address' => (string) ($order['customer_email'] ?? ''),
             ],
             'application_context' => [
-                'brand_name'          => (string) ($order['brand_name'] ?? Text::_('LIB_CRMPAYMENTS_RECURRING_DONATION')),
+                'brand_name'          => (string) ($order['brand_name'] ?? self::tr('LIB_CRMPAYMENTS_RECURRING_DONATION', 'Recurring Donation')),
                 'locale'              => 'en-US',
                 'shipping_preference' => 'NO_SHIPPING',
                 'user_action'         => 'SUBSCRIBE_NOW',
@@ -591,7 +670,7 @@ class PaymentGatewayService
         $approveUrl = $this->paypalLink($res, 'approve');
 
         if ($subId === '' || $approveUrl === '') {
-            return new PaymentResult(false, false, '', '', 'GET', [], $this->paypalError($res, Text::_('LIB_CRMPAYMENTS_PAYPAL_SUB_FAILED')));
+            return new PaymentResult(false, false, '', '', 'GET', [], $this->paypalError($res, self::tr('LIB_CRMPAYMENTS_PAYPAL_SUB_FAILED', 'Could not start the PayPal subscription.')));
         }
 
         return new PaymentResult(false, true, $subId, $approveUrl, 'GET', [], '', $subId, '', '');
@@ -602,7 +681,7 @@ class PaymentGatewayService
     {
         $id = preg_replace('/[^A-Za-z0-9\-]/', '', $subscriptionId);
         if ($id === '') {
-            return ['error' => ['message' => Text::_('LIB_CRMPAYMENTS_INVALID_SUBSCRIPTION_ID')]];
+            return ['error' => ['message' => self::tr('LIB_CRMPAYMENTS_INVALID_SUBSCRIPTION_ID', 'Invalid subscription id.')]];
         }
 
         return $this->paypalRestRequest($params, 'GET', '/v1/billing/subscriptions/' . $id);
@@ -613,7 +692,7 @@ class PaymentGatewayService
     {
         $id = preg_replace('/[^A-Za-z0-9\-]/', '', $subscriptionId);
         if ($id === '') {
-            return ['error' => ['message' => Text::_('LIB_CRMPAYMENTS_INVALID_SUBSCRIPTION_ID')]];
+            return ['error' => ['message' => self::tr('LIB_CRMPAYMENTS_INVALID_SUBSCRIPTION_ID', 'Invalid subscription id.')]];
         }
 
         return $this->paypalRestRequest($params, 'POST', '/v1/billing/subscriptions/' . $id . '/suspend', [
@@ -626,7 +705,7 @@ class PaymentGatewayService
     {
         $id = preg_replace('/[^A-Za-z0-9\-]/', '', $subscriptionId);
         if ($id === '') {
-            return ['error' => ['message' => Text::_('LIB_CRMPAYMENTS_INVALID_SUBSCRIPTION_ID')]];
+            return ['error' => ['message' => self::tr('LIB_CRMPAYMENTS_INVALID_SUBSCRIPTION_ID', 'Invalid subscription id.')]];
         }
 
         return $this->paypalRestRequest($params, 'POST', '/v1/billing/subscriptions/' . $id . '/activate', [
@@ -639,7 +718,7 @@ class PaymentGatewayService
     {
         $id = preg_replace('/[^A-Za-z0-9\-]/', '', $subscriptionId);
         if ($id === '') {
-            return ['error' => ['message' => Text::_('LIB_CRMPAYMENTS_INVALID_SUBSCRIPTION_ID')]];
+            return ['error' => ['message' => self::tr('LIB_CRMPAYMENTS_INVALID_SUBSCRIPTION_ID', 'Invalid subscription id.')]];
         }
 
         return $this->paypalRestRequest($params, 'POST', '/v1/billing/subscriptions/' . $id . '/cancel', [
@@ -680,7 +759,7 @@ class PaymentGatewayService
             '',
             'GET',
             [],
-            (string) ($response->getMessage() ?: Text::_('LIB_CRMPAYMENTS_DECLINED'))
+            (string) ($response->getMessage() ?: self::tr('LIB_CRMPAYMENTS_DECLINED', 'Payment declined by gateway.'))
         );
     }
 }
